@@ -282,7 +282,8 @@ def get_legal_targets(
         List of legal target ships (empty if no valid targets, or single ship if
         closest-target rule applies, or multiple ships if tied for closest)
     """
-    from .arc import get_broadside_arc_hexes, hex_distance
+    from .arc import get_broadside_arc_hexes
+    from .targeting import closest_target_distance
 
     # Get all hexes in the broadside arc
     arc_hexes = get_broadside_arc_hexes(
@@ -307,8 +308,7 @@ def get_legal_targets(
 
         # Check if ship's bow or stern is in arc; the arc already limits the range
         if ship.bow_hex in arc_hexes or ship.stern_hex in arc_hexes:
-            distance = hex_distance(firing_ship.bow_hex, ship.bow_hex)
-            enemy_ships_in_arc.append((ship, distance))
+            enemy_ships_in_arc.append((ship, closest_target_distance(firing_ship, ship)))
 
     # If no enemies in arc, return empty list
     if not enemy_ships_in_arc:

@@ -28,6 +28,15 @@ class TargetInfo:
         return f"TargetInfo(ship={self.ship.id}, distance={self.distance})"
 
 
+def closest_target_distance(firing_ship: Ship, target_ship: Ship) -> int:
+    """Distance used to rank targets for the closest-target rule.
+
+    Measured from the firing ship's bow to the target's bow. Arc membership
+    (and so range) is decided separately, by ship distance in arc.py.
+    """
+    return hex_distance(firing_ship.bow_hex, target_ship.bow_hex)
+
+
 def get_ships_in_arc(
     firing_ship: Ship,
     all_ships: list[Ship],
@@ -62,16 +71,12 @@ def get_ships_in_arc(
         if ship.id == firing_ship.id:
             continue
 
-        # Check if bow is in arc
-        bow_distance = hex_distance(firing_ship.bow_hex, ship.bow_hex)
+        # Only add ship once even if both bow and stern are in arc
+        distance = closest_target_distance(firing_ship, ship)
         if ship.bow_hex in arc_hexes:
-            targets_in_arc.append(TargetInfo(ship, bow_distance, ship.bow_hex))
-            continue  # Only add ship once even if both bow and stern are in arc
-
-        # Check if stern is in arc
-        stern_distance = hex_distance(firing_ship.bow_hex, ship.stern_hex)
-        if ship.stern_hex in arc_hexes:
-            targets_in_arc.append(TargetInfo(ship, stern_distance, ship.stern_hex))
+            targets_in_arc.append(TargetInfo(ship, distance, ship.bow_hex))
+        elif ship.stern_hex in arc_hexes:
+            targets_in_arc.append(TargetInfo(ship, distance, ship.stern_hex))
 
     return targets_in_arc
 

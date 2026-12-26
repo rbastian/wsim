@@ -280,3 +280,14 @@ class TestTargetsMatchHighlight:
                 valid = get_all_valid_targets(firer, [target], broadside)
                 assert bool(legal) == highlighted, (col, row)
                 assert bool(valid) == highlighted, (col, row)
+
+    def test_two_enemies_offered_equals_fire_accepts(self) -> None:
+        """Review round 1 regression: the arc endpoint and fire rank alike."""
+        firer = make_ship((10, 6), Facing.N)
+        a = make_ship((19, 13), Facing.SE, "A", Side.P2)
+        b = make_ship((16, 14), Facing.N, "B", Side.P2)
+        size = {"map_width": MAP_W, "map_height": MAP_H}
+        offered = get_all_valid_targets(firer, [firer, a, b], Broadside.R, **size)
+        legal = get_legal_targets(firer, {"firer": firer, "A": a, "B": b}, Broadside.R, **size)
+        assert offered
+        assert [s.id for s in offered] == [s.id for s in legal]
