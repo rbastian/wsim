@@ -1,6 +1,6 @@
 // Main game page with board, ship inspector, orders panel, etc.
 
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { HexGrid } from "../components/HexGrid";
 import { TopHUD } from "../components/TopHUD";
@@ -20,8 +20,20 @@ import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
 
+// Why the game ended: the newest game_end event's summary, or else one line per struck ship
+function gameEndReasons(game: Game): string[] {
+  const endEvent = [...game.event_log].reverse().find((e) => e.event_type === "game_end");
+  if (endEvent) {
+    return [endEvent.summary];
+  }
+  return Object.values(game.ships)
+    .filter((ship) => ship.struck)
+    .map((ship) => `${ship.name} struck`);
+}
+
 export function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
+  const navigate = useNavigate();
   const [game, setGame] = useState<Game | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +49,7 @@ export function GamePage() {
   const { announce } = useScreenReader();
   const { announce: announceAlert } = useScreenReader({ liveRegionId: "sr-alert-region" });
   const eventLogRef = useRef<HTMLDivElement>(null);
+  const panelCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -144,6 +157,11 @@ export function GamePage() {
   };
 
   const handleShipClick = (shipId: string) => {
+    // A click on another ship first closes the open panel; keep that close from clearing the new selection
+    if (panelCloseTimeoutRef.current) {
+      clearTimeout(panelCloseTimeoutRef.current);
+      panelCloseTimeoutRef.current = null;
+    }
     setSelectedShipId(shipId);
     setIsPanelOpen(true);
     // Clear arc data when selecting a new ship
@@ -164,7 +182,8 @@ export function GamePage() {
   const handlePanelClose = () => {
     setIsPanelOpen(false);
     // Clear selection after a short delay to allow for animation
-    setTimeout(() => {
+    panelCloseTimeoutRef.current = setTimeout(() => {
+      panelCloseTimeoutRef.current = null;
       setSelectedShipId(null);
       setArcData(null);
     }, 300);
@@ -302,6 +321,28 @@ export function GamePage() {
           <p style={{ margin: 0, color: '#ddd', fontSize: '14px' }}>
             Game Over
           </p>
+          {gameEndReasons(game).map((reason) => (
+            <p key={reason} style={{ margin: '0.25rem 0 0', color: '#ddd', fontSize: '14px' }}>
+              {reason}
+            </p>
+          ))}
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            style={{
+              marginTop: '0.75rem',
+              padding: '8px 20px',
+              fontSize: '14px',
+              fontWeight: 600,
+              color: '#2c1810',
+              backgroundColor: '#f2ebdc',
+              border: '2px solid #2c1810',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            New game
+          </button>
         </div>
       )}
 
@@ -353,6 +394,7 @@ export function GamePage() {
             selectedTargetId={selectedTargetId}
             pathPreviewHexes={pathPreviewHexes}
             readyShips={new Set(Array.from(shipReadyState.keys()).filter(id => shipReadyState.get(id)))}
+            showReadiness={game.phase === 'planning'}
           />
         </div>
       </main>
@@ -381,7 +423,7 @@ export function GamePage() {
         isReady={selectedShip ? shipReadyState.get(selectedShip.id) || false : false}
       >
         {/* Phase-specific controls */}
-        {game.phase === 'planning' && selectedShip && (
+        {game.phase === 'planning' && selectedShip && !game.game_ended && (
           <PlanningControls
             ship={selectedShip}
             game={game}
@@ -390,7 +432,7 @@ export function GamePage() {
           />
         )}
 
-        {game.phase === 'combat' && selectedShip && (
+        {game.phase === 'combat' && selectedShip && !game.game_ended && (
           <CombatControls
             ship={selectedShip}
             game={game}

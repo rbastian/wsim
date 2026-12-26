@@ -14,6 +14,8 @@ interface ShipProps {
   isValidTarget?: boolean;
   isInArc?: boolean;
   isReady?: boolean;
+  // Readiness indicators belong to the planning phase only
+  showReadiness?: boolean;
   isSelectedTarget?: boolean;
   onKeyDown?: (e: React.KeyboardEvent, shipId: string) => void;
 }
@@ -99,10 +101,12 @@ export function Ship({
   onClick,
   isValidTarget = false,
   isInArc = false,
-  isReady = false,
+  isReady: isReadyProp = false,
+  showReadiness = true,
   isSelectedTarget = false,
   onKeyDown,
 }: ShipProps) {
+  const isReady = isReadyProp && showReadiness;
   const bowCenter = hexToPixel(ship.bow_hex, layout);
   const sternCenter = hexToPixel(ship.stern_hex, layout);
 
@@ -155,7 +159,7 @@ export function Ship({
       onMouseLeave={() => setIsHovered(false)}
       tabIndex={0}
       role="button"
-      aria-label={`${ship.name}, ${ship.side}, Hull ${ship.hull}, ${isReady ? 'Ready' : 'Not ready'}`}
+      aria-label={`${ship.name}, ${ship.side}, Hull ${ship.hull}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}`}
       aria-pressed={isSelected}
       style={{
         cursor: 'pointer',
