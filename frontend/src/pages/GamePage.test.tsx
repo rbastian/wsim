@@ -354,6 +354,47 @@ describe("GamePage ship selection", () => {
     expect(shipPanel()).toHaveClass("open");
     expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
   });
+
+  it("ignores a late broadside arc response after switching ships", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const pending: Array<() => void> = [];
+    mockedApi.getBroadsideArc.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          pending.push(() =>
+            resolve({
+              arc_hexes: [[5, 3]],
+              ships_in_arc: ["p2_frigate"],
+              valid_targets: ["p2_frigate"],
+              closest_distance: 2,
+            })
+          );
+        })
+    );
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat" }));
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    expect(pending.length).toBeGreaterThan(0);
+
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    // The arc request for HMS Swift answers only now
+    await act(async () => pending.forEach((resolve) => resolve()));
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    for (const radio of within(panel).getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+    }
+    expect(within(panel).queryByRole("button", { name: /^Target / })).toBeNull();
+    // Arc hexes are drawn with a combat red border, and valid targets pulse their stroke
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]')).toHaveLength(0);
+    expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
+  });
 });
 
 describe("GamePage readiness indicators", () => {

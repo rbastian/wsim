@@ -50,6 +50,8 @@ export function GamePage() {
   const { announce: announceAlert } = useScreenReader({ liveRegionId: "sr-alert-region" });
   const eventLogRef = useRef<HTMLDivElement>(null);
   const panelCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Counts arc requests; a response whose number is no longer current is dropped
+  const arcRequestRef = useRef(0);
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -163,6 +165,7 @@ export function GamePage() {
     setSelectedShipId(shipId);
     setIsPanelOpen(true);
     // Clear arc data when selecting a new ship
+    arcRequestRef.current += 1;
     setArcData(null);
 
     // Announce ship selection to screen readers
@@ -185,6 +188,7 @@ export function GamePage() {
     panelCloseTimeoutRef.current = setTimeout(() => {
       panelCloseTimeoutRef.current = null;
       setSelectedShipId(null);
+      arcRequestRef.current += 1;
       setArcData(null);
     }, 300);
   };
@@ -231,16 +235,18 @@ export function GamePage() {
   const handleBroadsideSelected = useCallback(async (shipId: string, broadside: Broadside) => {
     if (!gameId) return;
 
+    const requestId = ++arcRequestRef.current;
     try {
       const arcResponse = await api.getBroadsideArc(gameId, shipId, broadside);
-      setArcData(arcResponse);
+      if (requestId === arcRequestRef.current) setArcData(arcResponse);
     } catch (err) {
       console.error("Failed to fetch arc data:", err);
-      setArcData(null);
+      if (requestId === arcRequestRef.current) setArcData(null);
     }
   }, [gameId]);
 
   const handleClearArc = useCallback(() => {
+    arcRequestRef.current += 1;
     setArcData(null);
     setSelectedTargetId(null);
   }, []);
@@ -435,6 +441,7 @@ export function GamePage() {
 
         {game.phase === 'combat' && selectedShip && !game.game_ended && (
           <CombatControls
+            key={selectedShip.id}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
