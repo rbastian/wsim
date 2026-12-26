@@ -230,34 +230,30 @@ def test_execute_ship_turn_sequence(sample_ship: Ship):
 
 
 @pytest.mark.parametrize(
-    ("bow", "stern", "facing", "turn"),
+    ("bow", "facing"),
     [
         # Top edge: NE to SE puts the stern at (3, -1)
-        ((4, 0), (3, 0), Facing.NE, MovementActionType.TURN_RIGHT),
+        ((4, 0), Facing.NE),
         # Right edge: S to SW puts the stern at (25, 9) on a 25-wide map
-        ((24, 10), (24, 9), Facing.S, MovementActionType.TURN_RIGHT),
+        ((24, 10), Facing.S),
         # Bottom edge: NW to N puts the stern at (4, 20) on a 20-high map
-        ((4, 19), (5, 19), Facing.NW, MovementActionType.TURN_RIGHT),
+        ((4, 19), Facing.NW),
     ],
 )
-def test_execute_ship_turn_off_map_raises_movement_error(
-    sample_ship: Ship,
-    bow: tuple[int, int],
-    stern: tuple[int, int],
-    facing: Facing,
-    turn: MovementActionType,
+def test_execute_ship_turn_right_off_map_raises_movement_error(
+    sample_ship: Ship, bow: tuple[int, int], facing: Facing
 ):
     """A turn that would swing the stern off the map is a MovementExecutionError."""
+    bow_hex = HexCoord(col=bow[0], row=bow[1])
     ship = sample_ship.model_copy(
         update={
-            "bow_hex": HexCoord(col=bow[0], row=bow[1]),
-            "stern_hex": HexCoord(col=stern[0], row=stern[1]),
+            "bow_hex": bow_hex,
+            "stern_hex": calculate_stern_from_bow(bow_hex, facing),
             "facing": facing,
         }
     )
-    assert ship.stern_hex == calculate_stern_from_bow(ship.bow_hex, facing)
     with pytest.raises(MovementExecutionError, match="out of bounds"):
-        execute_ship_turn(ship, turn, 25, 20)
+        execute_ship_turn(ship, MovementActionType.TURN_RIGHT, 25, 20)
 
 
 # ============================================================================
