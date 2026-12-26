@@ -438,8 +438,8 @@ def test_load_real_scenario_crossing_paths():
         assert scenario.id == "mvp_crossing_paths_v1"
         assert scenario.name == "Crossing Paths"
         assert len(scenario.ships) == 4
-        assert scenario.map.width == 18
-        assert scenario.map.height == 14
+        assert scenario.map.width == 80
+        assert scenario.map.height == 20
 
         # Initialize game to ensure it works
         game = initialize_game_from_scenario(scenario, "test_game")
