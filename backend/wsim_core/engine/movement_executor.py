@@ -138,16 +138,18 @@ def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
     return HexCoord(col=col, row=row)
 
 
-def is_adjacent_on_map(
+def get_adjacent_hex_on_map(
     hex_coord: HexCoord, direction: Facing, map_width: int, map_height: int
-) -> bool:
-    """Return whether the hex adjacent in direction lies on the map.
+) -> HexCoord | None:
+    """Return the adjacent hex in direction, or None if it lies off the map.
 
-    Check this before calling get_adjacent_hex near a map edge, because a
-    HexCoord cannot hold a negative coordinate.
+    The bounds are checked before the HexCoord is built, because a HexCoord
+    cannot hold a negative coordinate.
     """
     col, row = _step(hex_coord.col, hex_coord.row, direction)
-    return 0 <= col < map_width and 0 <= row < map_height
+    if not (0 <= col < map_width and 0 <= row < map_height):
+        return None
+    return get_adjacent_hex(hex_coord, direction)
 
 
 def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
@@ -216,13 +218,14 @@ def execute_ship_forward_movement(
     # Move the bow one hex at a time, checking bounds before each step
     new_bow = ship.bow_hex
     for _ in range(distance):
-        if not is_adjacent_on_map(new_bow, ship.facing, map_width, map_height):
+        next_bow = get_adjacent_hex_on_map(new_bow, ship.facing, map_width, map_height)
+        if next_bow is None:
             raise MovementExecutionError(
                 f"Ship {ship.id} movement would go out of bounds: "
                 f"step {ship.facing.value} from ({new_bow.col}, {new_bow.row}), "
                 f"map size ({map_width}, {map_height})"
             )
-        new_bow = get_adjacent_hex(new_bow, ship.facing)
+        new_bow = next_bow
 
     # Calculate new stern position
     new_stern = calculate_stern_from_bow(new_bow, ship.facing)

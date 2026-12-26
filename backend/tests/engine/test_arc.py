@@ -96,8 +96,7 @@ class TestBroadsideArcHexes:
         assert HexCoord(col=8, row=9) in left_arc  # Further NW
         assert HexCoord(col=9, row=10) in left_arc  # SW
         assert HexCoord(col=8, row=11) in left_arc  # Further SW
-        assert HexCoord(col=9, row=10) in left_arc  # West
-        assert HexCoord(col=8, row=10) in left_arc  # Further west
+        assert HexCoord(col=8, row=10) in left_arc  # Directly abeam, west
 
         # Right broadside should fire to the east (starboard)
         right_arc = get_broadside_arc_hexes(ship, Broadside.R, max_range=3)
@@ -107,8 +106,7 @@ class TestBroadsideArcHexes:
         assert HexCoord(col=12, row=9) in right_arc  # Further NE
         assert HexCoord(col=11, row=10) in right_arc  # SE
         assert HexCoord(col=12, row=11) in right_arc  # Further SE
-        assert HexCoord(col=11, row=10) in right_arc  # East
-        assert HexCoord(col=12, row=10) in right_arc  # Further east
+        assert HexCoord(col=12, row=10) in right_arc  # Directly abeam, east
 
     def test_arc_respects_max_range(self) -> None:
         """Arc should only extend to max_range."""

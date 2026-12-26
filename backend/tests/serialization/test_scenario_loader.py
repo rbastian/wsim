@@ -636,16 +636,11 @@ def test_load_scenario_from_file_with_value_error_out_of_bounds():
 
 
 @pytest.mark.parametrize(
-    "scenario_file",
-    [
-        "mvp_frigate_duel_v1.json",
-        "mvp_crossing_paths_v1.json",
-        "mvp_two_ship_line_battle_v1.json",
-    ],
+    "scenario_path", sorted(SCENARIOS_DIR.glob("*.json")), ids=lambda p: p.name
 )
-def test_every_starting_stern_is_on_the_ship_axis(scenario_file):
+def test_every_starting_stern_is_on_the_ship_axis(scenario_path):
     """Every ship in every scenario starts with its stern directly behind its bow."""
-    scenario = load_scenario_from_file(SCENARIOS_DIR / scenario_file)
+    scenario = load_scenario_from_file(scenario_path)
     game = initialize_game_from_scenario(scenario, "stern-check")
 
     assert game.ships

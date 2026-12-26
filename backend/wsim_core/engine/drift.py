@@ -11,9 +11,7 @@ from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
 from .movement_executor import (
-    calculate_stern_from_bow,
-    get_adjacent_hex,
-    is_adjacent_on_map,
+    get_adjacent_hex_on_map,
     opposite_facing,
 )
 
@@ -108,13 +106,14 @@ def apply_drift(
             # ship's axis. Offsetting the stern separately breaks the axis when
             # bow and stern are on columns of different parity. Each hex is
             # checked against the map edges before its HexCoord is built.
-            new_bow = new_stern = None
-            if is_adjacent_on_map(ship.bow_hex, downwind_facing, map_width, map_height):
-                new_bow = get_adjacent_hex(ship.bow_hex, downwind_facing)
-                if is_adjacent_on_map(
+            new_bow = get_adjacent_hex_on_map(ship.bow_hex, downwind_facing, map_width, map_height)
+            new_stern = (
+                get_adjacent_hex_on_map(
                     new_bow, opposite_facing(ship.facing), map_width, map_height
-                ):
-                    new_stern = calculate_stern_from_bow(new_bow, ship.facing)
+                )
+                if new_bow is not None
+                else None
+            )
 
             if new_bow is None or new_stern is None:
                 # Skip drift if it would go out of bounds

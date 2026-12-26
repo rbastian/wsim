@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from wsim_core.engine.arc import hex_distance, is_hex_in_broadside_arc
+from wsim_core.engine.arc import hex_distance
 from wsim_core.engine.collision import get_ship_hexes
 from wsim_core.engine.drift import apply_drift
 from wsim_core.engine.movement_executor import (
@@ -17,6 +17,7 @@ from wsim_core.engine.movement_executor import (
     turn_right,
 )
 from wsim_core.engine.movement_parser import parse_movement
+from wsim_core.engine.targeting import get_ships_in_arc
 from wsim_core.models.common import Broadside, Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
@@ -151,32 +152,36 @@ def test_drift_blocked_when_stern_would_leave_map(facing: Facing):
 
 
 def test_frigate_duel_ships_meet_for_battle_within_three_turns():
-    """With both ships ordered 4 for three turns, they come within 6 hexes and broadside range.
+    """With both ships ordered 4, they come within 6 hexes and broadside range by turn 3.
 
-    Movement runs one hex at a time, both ships together, so the closest approach is
-    measured during the turns and not only at their ends.
+    The engine moves a "4" order in one jump, so the distance is measured after each turn.
     """
     scenario = load_scenario_from_file(SCENARIOS_DIR / "mvp_frigate_duel_v1.json")
     game = initialize_game_from_scenario(scenario, "duel")
     ships = game.ships
-    one_hex = {ship_id: parse_movement("1") for ship_id in ships}
+    orders = {ship_id: parse_movement("4") for ship_id in ships}
 
-    closest = None
-    for _ in range(3 * 4):
+    after_each_turn = []
+    for _ in range(3):
         # Raises MovementExecutionError if a ship would leave the map
-        ships, _ = execute_simultaneous_movement(ships, one_hex, game.map_width, game.map_height)
+        ships, _ = execute_simultaneous_movement(ships, orders, game.map_width, game.map_height)
         p1, p2 = ships.values()
         assert not get_ship_hexes(p1) & get_ship_hexes(p2), "ships collided"
-        distance = hex_distance(p1.bow_hex, p2.bow_hex)
-        if closest is None or distance < closest[0]:
-            closest = (distance, p1, p2)
+        after_each_turn.append((hex_distance(p1.bow_hex, p2.bow_hex), p1, p2))
 
-    assert closest is not None
-    distance, p1, p2 = closest
-    assert distance <= 6
-    for firer, target in ((p1, p2), (p2, p1)):
-        assert any(
-            is_hex_in_broadside_arc(firer, hex_, side, max_range=10)
+    closest = min(distance for distance, _, _ in after_each_turn)
+    assert closest <= 6
+
+    def in_a_broadside(firer: Ship, target: Ship) -> bool:
+        return any(
+            in_arc.ship.id == target.id
             for side in Broadside
-            for hex_ in get_ship_hexes(target)
-        ), f"{target.id} not in a broadside arc of {firer.id}"
+            for in_arc in get_ships_in_arc(firer, [firer, target], side)
+        )
+
+    # Turns 2 and 3 can tie for closest; at least one of them must be a firing position
+    assert any(
+        in_a_broadside(p1, p2) and in_a_broadside(p2, p1)
+        for distance, p1, p2 in after_each_turn
+        if distance == closest
+    )
