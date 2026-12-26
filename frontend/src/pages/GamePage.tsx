@@ -18,7 +18,7 @@ import { api } from "../api/client";
 import type { Game, Ship, Broadside, BroadsideArcResponse } from "../types/game";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
-import { useScreenReader } from "../hooks/useScreenReader";
+import { useScreenReader, type AnnouncementPriority } from "../hooks/useScreenReader";
 
 export function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
@@ -169,6 +169,11 @@ export function GamePage() {
   };
 
   const handleGameUpdate = (updatedGame: Game) => {
+    // Collect the announcements into one message, because each announce
+    // call replaces the one before it.
+    const messages: string[] = [];
+    let priority: AnnouncementPriority = "polite";
+
     // Announce phase changes
     if (game && game.phase !== updatedGame.phase) {
       const phaseNames: Record<string, string> = {
@@ -177,18 +182,30 @@ export function GamePage() {
         combat: "Combat Phase",
         reload: "Reload Phase",
       };
-      announce(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}`, "assertive");
+      messages.push(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}`);
+      priority = "assertive";
     }
 
     // Announce turn changes
     if (game && game.turn_number !== updatedGame.turn_number) {
-      announce(`Advanced to Turn ${updatedGame.turn_number}`, "assertive");
+      messages.push(`Advanced to Turn ${updatedGame.turn_number}`);
+      priority = "assertive";
     }
 
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
-      const winnerText = updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!";
-      announce(winnerText, "assertive");
+      messages.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
+      priority = "assertive";
+    }
+
+    // Announce the newest event after movement resolves or a broadside fires
+    const newEvents = game ? updatedGame.event_log.slice(game.event_log.length) : [];
+    if (newEvents.some((e) => e.phase === "movement" || e.event_type === "broadside_fire")) {
+      messages.push(newEvents[newEvents.length - 1].summary);
+    }
+
+    if (messages.length > 0) {
+      announce(messages.map((m) => (/[.!?]$/.test(m) ? m : `${m}.`)).join(" "), priority);
     }
 
     setGame(updatedGame);
@@ -342,6 +359,18 @@ export function GamePage() {
         </div>
       </main>
 
+      {/* Event log docked below the map, clear of the ship action panel when it is open */}
+      <div
+        style={{
+          position: "relative",
+          marginRight: isPanelOpen && selectedShip ? "360px" : 0,
+          transition: "margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+          zIndex: 3,
+        }}
+      >
+        <EventLog events={game.event_log} currentTurn={game.turn_number} />
+      </div>
+
       {/* Ship Action Panel - slides in from right */}
       <ShipActionPanel
         id="ship-actions"
@@ -393,7 +422,6 @@ export function GamePage() {
               arcData={arcData}
             />
           )}
-          <EventLog events={game.event_log} currentTurn={game.turn_number} />
         </div>
       </ShipActionPanel>
     </div>

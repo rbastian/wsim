@@ -1,6 +1,6 @@
-// Event log component for displaying chronological game events
+// Event log component for displaying game events, newest first
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { EventLogEntry, GamePhase } from "../types/game";
 
 interface EventLogProps {
@@ -13,15 +13,7 @@ type FilterOption = "all" | GamePhase;
 export function EventLog({ events, currentTurn }: EventLogProps) {
   const [filter, setFilter] = useState<FilterOption>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
-  const logEndRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll to latest events
-  useEffect(() => {
-    if (logEndRef.current && containerRef.current) {
-      logEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [events.length]);
+  const [isOpen, setIsOpen] = useState(true);
 
   // Filter events by phase
   const filteredEvents = events.filter((event) => {
@@ -50,10 +42,10 @@ export function EventLog({ events, currentTurn }: EventLogProps) {
   );
 
   const phaseColors: Record<GamePhase, string> = {
-    planning: "#4a90e2",
-    movement: "#50c878",
-    combat: "#e74c3c",
-    reload: "#f39c12",
+    planning: "#2f5f9e",
+    movement: "#2f7a4a",
+    combat: "#a74a4a",
+    reload: "#a0601a",
   };
 
   const formatDiceRoll = (event: EventLogEntry): string | null => {
@@ -72,233 +64,280 @@ export function EventLog({ events, currentTurn }: EventLogProps) {
     return modStrs.join(", ");
   };
 
+  const selectStyle = {
+    padding: "2px 6px",
+    fontSize: "12px",
+    backgroundColor: "rgba(255, 255, 255, 0.5)",
+    color: "#2c1810",
+    border: "1px solid #8b7355",
+    borderRadius: "4px",
+    cursor: "pointer",
+  };
+
   return (
-    <div
+    <section
+      aria-labelledby="event-log-heading"
       style={{
         display: "flex",
         flexDirection: "column",
-        height: "100%",
-        backgroundColor: "#1e1e1e",
-        border: "2px solid #333",
-        borderRadius: "8px",
+        height: isOpen ? "25vh" : "auto",
+        background: "#f2ebdc",
+        borderTop: "3px solid #8b7355",
+        boxShadow: "0 -4px 16px rgba(0, 0, 0, 0.3)",
+        color: "#2c1810",
         overflow: "hidden",
       }}
     >
       {/* Header */}
-      <div
+      <header
         style={{
-          padding: "12px 16px",
-          borderBottom: "2px solid #333",
-          backgroundColor: "#252525",
+          display: "flex",
+          alignItems: "center",
+          gap: "12px",
+          padding: "6px 16px",
+          borderBottom: isOpen ? "2px solid #8b7355" : "none",
+          flexWrap: "wrap",
         }}
       >
-        <h3
+        <button
+          type="button"
+          onClick={() => setIsOpen(!isOpen)}
+          aria-expanded={isOpen}
+          aria-controls="event-log-body"
+          aria-label={isOpen ? "Collapse event log" : "Expand event log"}
           style={{
-            margin: "0 0 12px 0",
+            background: "none",
+            border: "1px solid #8b7355",
+            borderRadius: "4px",
+            color: "#2c1810",
+            cursor: "pointer",
+            fontSize: "12px",
+            padding: "2px 8px",
+          }}
+        >
+          {isOpen ? "▼" : "▲"}
+        </button>
+        <h2
+          id="event-log-heading"
+          style={{
+            margin: 0,
+            fontFamily: "'Cinzel', serif",
             fontSize: "14px",
-            fontWeight: "bold",
-            color: "#aaa",
+            fontWeight: 600,
+            color: "#5a4a3a",
+            textTransform: "uppercase",
             letterSpacing: "0.5px",
           }}
         >
-          EVENT LOG
-        </h3>
+          Event Log
+        </h2>
 
-        {/* Filters */}
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          {/* Phase filter */}
-          <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value as FilterOption)}
-            style={{
-              padding: "4px 8px",
-              fontSize: "12px",
-              backgroundColor: "#1a1a1a",
-              color: "#e0e0e0",
-              border: "1px solid #444",
-              borderRadius: "4px",
-              cursor: "pointer",
-            }}
-          >
-            <option value="all">All Phases</option>
-            <option value="planning">Planning</option>
-            <option value="movement">Movement</option>
-            <option value="combat">Combat</option>
-            <option value="reload">Reload</option>
-          </select>
+        {isOpen && (
+          <>
+            <select
+              aria-label="Filter events by phase"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as FilterOption)}
+              style={selectStyle}
+            >
+              <option value="all">All Phases</option>
+              <option value="planning">Planning</option>
+              <option value="movement">Movement</option>
+              <option value="combat">Combat</option>
+              <option value="reload">Reload</option>
+            </select>
 
-          {/* Type filter */}
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            style={{
-              padding: "4px 8px",
-              fontSize: "12px",
-              backgroundColor: "#1a1a1a",
-              color: "#e0e0e0",
-              border: "1px solid #444",
-              borderRadius: "4px",
-              cursor: "pointer",
-            }}
-          >
-            <option value="all">All Types</option>
-            {eventTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
+            <select
+              aria-label="Filter events by type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              style={selectStyle}
+            >
+              <option value="all">All Types</option>
+              {eventTypes.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
 
-          {/* Event count badge */}
-          <div
-            style={{
-              padding: "4px 8px",
-              fontSize: "12px",
-              backgroundColor: "#333",
-              color: "#aaa",
-              borderRadius: "4px",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            {filteredEvents.length} events
-          </div>
-        </div>
-      </div>
+            <span style={{ fontSize: "12px", color: "#5a4a3a" }}>
+              {filteredEvents.length} events
+            </span>
+          </>
+        )}
+      </header>
 
-      {/* Events list */}
+      {/* Events list, newest turn first and newest event first within a turn */}
       <div
-        ref={containerRef}
+        id="event-log-body"
+        hidden={!isOpen}
         style={{
           flex: 1,
           overflowY: "auto",
-          padding: "12px",
+          padding: "8px 16px",
         }}
       >
         {Object.keys(eventsByTurn).length === 0 ? (
-          <div
+          <p
             style={{
               textAlign: "center",
-              padding: "2rem",
-              color: "#666",
+              margin: "1rem 0",
+              color: "#5a4a3a",
               fontSize: "13px",
               fontStyle: "italic",
             }}
           >
             No events to display
-          </div>
+          </p>
         ) : (
           Object.entries(eventsByTurn)
-            .sort(([a], [b]) => Number(a) - Number(b))
+            .sort(([a], [b]) => Number(b) - Number(a))
             .map(([turn, turnEvents]) => (
-              <div key={turn} style={{ marginBottom: "16px" }}>
+              <div key={turn} style={{ marginBottom: "12px" }}>
                 {/* Turn header */}
-                <div
+                <h3
                   style={{
-                    padding: "6px 10px",
-                    backgroundColor: Number(turn) === currentTurn ? "#2a4a2a" : "#2a2a2a",
-                    borderLeft: "3px solid #4a90e2",
-                    marginBottom: "8px",
+                    margin: "0 0 6px 0",
+                    padding: "4px 10px",
+                    backgroundColor: Number(turn) === currentTurn ? "rgba(74, 143, 74, 0.2)" : "rgba(139, 125, 107, 0.2)",
+                    borderLeft: "3px solid #8b7355",
+                    fontFamily: "'Cinzel', serif",
                     fontSize: "12px",
                     fontWeight: "bold",
-                    color: Number(turn) === currentTurn ? "#50c878" : "#888",
+                    color: "#2c1810",
                     letterSpacing: "0.5px",
                   }}
                 >
                   TURN {turn}
                   {Number(turn) === currentTurn && (
-                    <span style={{ marginLeft: "8px", color: "#50c878" }}>(CURRENT)</span>
+                    <span style={{ marginLeft: "8px", color: "#2f7a4a" }}>(CURRENT)</span>
                   )}
-                </div>
+                </h3>
 
                 {/* Events for this turn */}
-                {turnEvents.map((event, idx) => (
-                  <div
-                    key={`${turn}-${idx}`}
-                    style={{
-                      marginBottom: "8px",
-                      padding: "10px",
-                      backgroundColor: "#252525",
-                      border: "1px solid #333",
-                      borderRadius: "4px",
-                      fontSize: "12px",
-                    }}
-                  >
-                    {/* Phase badge and event type */}
-                    <div style={{ display: "flex", gap: "8px", marginBottom: "6px" }}>
-                      <span
+                <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  {turnEvents
+                    .map((event, idx) => ({ event, idx }))
+                    .reverse()
+                    .map(({ event, idx }) => (
+                      <li
+                        key={`${turn}-${idx}`}
                         style={{
-                          padding: "2px 6px",
-                          backgroundColor: phaseColors[event.phase] + "20",
-                          color: phaseColors[event.phase],
-                          borderRadius: "3px",
-                          fontSize: "10px",
-                          fontWeight: "bold",
-                          textTransform: "uppercase",
-                          letterSpacing: "0.5px",
+                          marginBottom: "6px",
+                          padding: "8px 10px",
+                          backgroundColor: "rgba(255, 255, 255, 0.4)",
+                          border: "1px solid #8b7355",
+                          borderRadius: "4px",
+                          fontSize: "12px",
                         }}
                       >
-                        {event.phase}
-                      </span>
-                      <span
-                        style={{
-                          padding: "2px 6px",
-                          backgroundColor: "#333",
-                          color: "#aaa",
-                          borderRadius: "3px",
-                          fontSize: "10px",
-                          fontWeight: "normal",
-                        }}
-                      >
-                        {event.event_type}
-                      </span>
-                    </div>
+                        {/* Phase badge and event type */}
+                        <div style={{ display: "flex", gap: "8px", marginBottom: "4px" }}>
+                          <span
+                            style={{
+                              padding: "2px 6px",
+                              backgroundColor: phaseColors[event.phase] + "20",
+                              color: phaseColors[event.phase],
+                              borderRadius: "3px",
+                              fontSize: "10px",
+                              fontWeight: "bold",
+                              textTransform: "uppercase",
+                              letterSpacing: "0.5px",
+                            }}
+                          >
+                            {event.phase}
+                          </span>
+                          <span
+                            style={{
+                              padding: "2px 6px",
+                              backgroundColor: "rgba(139, 125, 107, 0.2)",
+                              color: "#4a3a2a",
+                              borderRadius: "3px",
+                              fontSize: "10px",
+                            }}
+                          >
+                            {event.event_type}
+                          </span>
+                        </div>
 
-                    {/* Summary */}
-                    <div
-                      style={{
-                        color: "#e0e0e0",
-                        marginBottom: event.dice_roll || event.modifiers ? "6px" : "0",
-                        lineHeight: "1.5",
-                      }}
-                    >
-                      {event.summary}
-                    </div>
+                        {/* Summary */}
+                        <div style={{ lineHeight: "1.5" }}>{event.summary}</div>
 
-                    {/* Dice roll */}
-                    {event.dice_roll && (
-                      <div
-                        style={{
-                          color: "#4a90e2",
-                          fontSize: "11px",
-                          fontFamily: "monospace",
-                          marginTop: "4px",
-                        }}
-                      >
-                        🎲 {formatDiceRoll(event)}
-                      </div>
-                    )}
+                        {/* Broadside results */}
+                        {event.event_type === "broadside_fire" && (
+                          <BroadsideDetails metadata={event.metadata} />
+                        )}
 
-                    {/* Modifiers */}
-                    {event.modifiers && Object.keys(event.modifiers).length > 0 && (
-                      <div
-                        style={{
-                          color: "#f39c12",
-                          fontSize: "11px",
-                          fontFamily: "monospace",
-                          marginTop: "4px",
-                        }}
-                      >
-                        ⚙️ {formatModifiers(event.modifiers)}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                        {/* Dice roll */}
+                        {event.dice_roll && (
+                          <div
+                            style={{
+                              color: "#2f5f9e",
+                              fontSize: "11px",
+                              fontFamily: "monospace",
+                              marginTop: "4px",
+                            }}
+                          >
+                            🎲 {formatDiceRoll(event)}
+                          </div>
+                        )}
+
+                        {/* Modifiers */}
+                        {event.modifiers && Object.keys(event.modifiers).length > 0 && (
+                          <div
+                            style={{
+                              color: "#a0601a",
+                              fontSize: "11px",
+                              fontFamily: "monospace",
+                              marginTop: "4px",
+                            }}
+                          >
+                            ⚙️ {formatModifiers(event.modifiers)}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                </ol>
               </div>
             ))
         )}
-        <div ref={logEndRef} />
       </div>
+    </section>
+  );
+}
+
+// Hits, casualties and the target's state after a broadside, from the event's
+// metadata. Each field shows only when the metadata has it.
+function BroadsideDetails({ metadata }: { metadata?: Record<string, unknown> }) {
+  if (!metadata) return null;
+
+  const details: string[] = [];
+  if (typeof metadata.hits === "number") details.push(`Hits: ${metadata.hits}`);
+  if (typeof metadata.crew_casualties === "number") {
+    details.push(`Crew casualties: ${metadata.crew_casualties}`);
+  }
+  if (typeof metadata.gun_damage === "number") details.push(`Gun damage: ${metadata.gun_damage}`);
+
+  const after = metadata.target_state_after as
+    | { hull?: number; rigging?: number; crew?: number; struck?: boolean }
+    | undefined;
+  if (after && typeof after === "object") {
+    const parts: string[] = [];
+    if (typeof after.hull === "number") parts.push(`Hull ${after.hull}`);
+    if (typeof after.rigging === "number") parts.push(`Rigging ${after.rigging}`);
+    if (typeof after.crew === "number") parts.push(`Crew ${after.crew}`);
+    if (after.struck) parts.push("struck");
+    if (parts.length > 0) details.push(`Target after: ${parts.join(", ")}`);
+  }
+
+  if (details.length === 0) return null;
+
+  return (
+    <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginTop: "4px", fontWeight: 600, color: "#a74a4a" }}>
+      {details.map((detail) => (
+        <span key={detail}>{detail}</span>
+      ))}
     </div>
   );
 }
