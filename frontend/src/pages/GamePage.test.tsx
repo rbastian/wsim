@@ -42,6 +42,16 @@ function liveRegion() {
   return document.getElementById("sr-live-region") as HTMLElement;
 }
 
+function alertRegion() {
+  return document.getElementById("sr-alert-region") as HTMLElement;
+}
+
+function shipPanel() {
+  return document.getElementById("ship-actions") as HTMLElement;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 describe("GamePage event log", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -156,6 +166,7 @@ describe("GamePage event log", () => {
     expect(screen.getByRole("region", { name: /event log/i })).toBe(log);
     expect(mockedApi.getGame).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(liveRegion()).toHaveTextContent(FIRE_SUMMARY));
+    expect(liveRegion()).toHaveAttribute("aria-live", "polite");
   });
 
   it("announces the newest event after movement resolves", async () => {
@@ -181,5 +192,27 @@ describe("GamePage event log", () => {
     const log = await findEventLog();
     expect(await within(log).findByText(DRIFT_SUMMARY)).toBeInTheDocument();
     await waitFor(() => expect(liveRegion()).toHaveTextContent(DRIFT_SUMMARY));
+    expect(liveRegion()).toHaveAttribute("aria-live", "polite");
+    expect(liveRegion()).not.toHaveTextContent(/phase changed/i);
+    await waitFor(() => expect(alertRegion()).toHaveTextContent("Phase changed to Combat Phase"));
+    expect(alertRegion()).not.toHaveTextContent(DRIFT_SUMMARY);
+  });
+
+  it("keeps the selected ship's panel open when the log is clicked", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame({ event_log: twoTurnLog() }));
+    renderGamePage();
+
+    const log = await findEventLog();
+    await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
+    expect(shipPanel()).toHaveClass("open");
+
+    // The panel starts listening for outside clicks 100ms after it opens
+    await wait(150);
+    await user.click(within(log).getByRole("button", { name: /collapse event log/i }));
+
+    // A dismissal would clear the selection 300ms later and unmount the panel
+    await wait(400);
+    expect(shipPanel()).toHaveClass("open");
   });
 });

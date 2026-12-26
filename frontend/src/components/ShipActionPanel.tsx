@@ -15,9 +15,11 @@ interface ShipActionPanelProps {
   onClose: () => void;
   children?: React.ReactNode;
   isReady?: boolean;
+  // Clicks inside this element do not count as clicks outside the panel
+  ignoreClicksWithin?: React.RefObject<HTMLElement | null>;
 }
 
-export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip, game, onClose, children, isReady = false }: ShipActionPanelProps) {
+export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip, game, onClose, children, isReady = false, ignoreClicksWithin }: ShipActionPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Handle ESC key press
@@ -35,7 +37,13 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
   // Handle click outside panel
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (isOpen && panelRef.current && !panelRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        isOpen &&
+        panelRef.current &&
+        !panelRef.current.contains(target) &&
+        !ignoreClicksWithin?.current?.contains(target)
+      ) {
         onClose();
       }
     };
@@ -49,7 +57,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
       clearTimeout(timeoutId);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, ignoreClicksWithin]);
 
   // Focus management
   useEffect(() => {

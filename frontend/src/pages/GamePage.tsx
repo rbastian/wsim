@@ -1,7 +1,7 @@
 // Main game page with board, ship inspector, orders panel, etc.
 
 import { useParams } from "react-router-dom";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { HexGrid } from "../components/HexGrid";
 import { TopHUD } from "../components/TopHUD";
 import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
@@ -35,6 +35,8 @@ export function GamePage() {
 
   // Screen reader announcements
   const { announce } = useScreenReader();
+  const { announce: announceAlert } = useScreenReader({ liveRegionId: "sr-alert-region" });
+  const eventLogRef = useRef<HTMLDivElement>(null);
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -169,9 +171,9 @@ export function GamePage() {
   };
 
   const handleGameUpdate = (updatedGame: Game) => {
-    // Collect the announcements into one message, because each announce
-    // call replaces the one before it.
-    const messages: string[] = [];
+    // Phase, turn and game-end news is urgent and goes to the alert region.
+    // Collect it into one message, because each announce call replaces the one before it.
+    const urgent: string[] = [];
 
     // Announce phase changes
     if (game && game.phase !== updatedGame.phase) {
@@ -181,30 +183,27 @@ export function GamePage() {
         combat: "Combat Phase",
         reload: "Reload Phase",
       };
-      messages.push(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}`);
+      urgent.push(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}.`);
     }
 
     // Announce turn changes
     if (game && game.turn_number !== updatedGame.turn_number) {
-      messages.push(`Advanced to Turn ${updatedGame.turn_number}`);
+      urgent.push(`Advanced to Turn ${updatedGame.turn_number}.`);
     }
 
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
-      messages.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
+      urgent.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
     }
 
-    // Phase, turn and game-end news is urgent; an event summary alone is not
-    const priority = messages.length > 0 ? "assertive" : "polite";
+    if (urgent.length > 0) {
+      announceAlert(urgent.join(" "), "assertive");
+    }
 
-    // Announce the newest event after movement resolves or a broadside fires
+    // Announce the newest event politely after movement resolves or a broadside fires
     const newEvents = game ? updatedGame.event_log.slice(game.event_log.length) : [];
     if (newEvents.some((e) => e.phase === "movement" || e.event_type === "broadside_fire")) {
-      messages.push(newEvents[newEvents.length - 1].summary);
-    }
-
-    if (messages.length > 0) {
-      announce(messages.map((m) => (/[.!?]$/.test(m) ? m : `${m}.`)).join(" "), priority);
+      announce(newEvents[newEvents.length - 1].summary, "polite");
     }
 
     setGame(updatedGame);
@@ -360,6 +359,7 @@ export function GamePage() {
 
       {/* Event log docked below the map, clear of the ship action panel when it is open */}
       <div
+        ref={eventLogRef}
         style={{
           position: "relative",
           marginRight: isPanelOpen && selectedShip ? SHIP_ACTION_PANEL_WIDTH : 0,
@@ -377,6 +377,7 @@ export function GamePage() {
         selectedShip={selectedShip}
         game={game}
         onClose={handlePanelClose}
+        ignoreClicksWithin={eventLogRef}
         isReady={selectedShip ? shipReadyState.get(selectedShip.id) || false : false}
       >
         {/* Phase-specific controls */}
