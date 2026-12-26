@@ -1,10 +1,10 @@
 // Main game page with board, ship inspector, orders panel, etc.
 
 import { useParams } from "react-router-dom";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { HexGrid } from "../components/HexGrid";
 import { TopHUD } from "../components/TopHUD";
-import { ShipActionPanel } from "../components/ShipActionPanel";
+import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
 import { PlanningControls } from "../components/PlanningControls";
 import { CombatControls } from "../components/CombatControls";
 import { ShipLogPanel } from "../components/ShipLogPanel";
@@ -35,6 +35,8 @@ export function GamePage() {
 
   // Screen reader announcements
   const { announce } = useScreenReader();
+  const { announce: announceAlert } = useScreenReader({ liveRegionId: "sr-alert-region" });
+  const eventLogRef = useRef<HTMLDivElement>(null);
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -169,6 +171,10 @@ export function GamePage() {
   };
 
   const handleGameUpdate = (updatedGame: Game) => {
+    // Phase, turn and game-end news is urgent and goes to the alert region.
+    // Collect it into one message, because each announce call replaces the one before it.
+    const urgent: string[] = [];
+
     // Announce phase changes
     if (game && game.phase !== updatedGame.phase) {
       const phaseNames: Record<string, string> = {
@@ -177,18 +183,27 @@ export function GamePage() {
         combat: "Combat Phase",
         reload: "Reload Phase",
       };
-      announce(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}`, "assertive");
+      urgent.push(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}.`);
     }
 
     // Announce turn changes
     if (game && game.turn_number !== updatedGame.turn_number) {
-      announce(`Advanced to Turn ${updatedGame.turn_number}`, "assertive");
+      urgent.push(`Advanced to Turn ${updatedGame.turn_number}.`);
     }
 
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
-      const winnerText = updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!";
-      announce(winnerText, "assertive");
+      urgent.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
+    }
+
+    if (urgent.length > 0) {
+      announceAlert(urgent.join(" "), "assertive");
+    }
+
+    // Announce the newest event politely after movement resolves or a broadside fires
+    const newEvents = game ? updatedGame.event_log.slice(game.event_log.length) : [];
+    if (newEvents.some((e) => e.phase === "movement" || e.event_type === "broadside_fire")) {
+      announce(newEvents[newEvents.length - 1].summary, "polite");
     }
 
     setGame(updatedGame);
@@ -342,6 +357,19 @@ export function GamePage() {
         </div>
       </main>
 
+      {/* Event log docked below the map, clear of the ship action panel when it is open */}
+      <div
+        ref={eventLogRef}
+        style={{
+          position: "relative",
+          marginRight: isPanelOpen && selectedShip ? SHIP_ACTION_PANEL_WIDTH : 0,
+          transition: "margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+          zIndex: 3,
+        }}
+      >
+        <EventLog events={game.event_log} currentTurn={game.turn_number} />
+      </div>
+
       {/* Ship Action Panel - slides in from right */}
       <ShipActionPanel
         id="ship-actions"
@@ -349,6 +377,7 @@ export function GamePage() {
         selectedShip={selectedShip}
         game={game}
         onClose={handlePanelClose}
+        ignoreClicksWithin={eventLogRef}
         isReady={selectedShip ? shipReadyState.get(selectedShip.id) || false : false}
       >
         {/* Phase-specific controls */}
@@ -393,7 +422,6 @@ export function GamePage() {
               arcData={arcData}
             />
           )}
-          <EventLog events={game.event_log} currentTurn={game.turn_number} />
         </div>
       </ShipActionPanel>
     </div>

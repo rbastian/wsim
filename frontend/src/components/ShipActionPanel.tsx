@@ -4,6 +4,9 @@
 import { useEffect, useRef } from "react";
 import type { Ship, Game } from "../types/game";
 
+// Width of the panel at desktop sizes. GamePage keeps the event log clear of it.
+export const SHIP_ACTION_PANEL_WIDTH = "360px";
+
 interface ShipActionPanelProps {
   id?: string;
   isOpen: boolean;
@@ -12,9 +15,11 @@ interface ShipActionPanelProps {
   onClose: () => void;
   children?: React.ReactNode;
   isReady?: boolean;
+  // Clicks inside this element do not count as clicks outside the panel
+  ignoreClicksWithin?: React.RefObject<HTMLElement | null>;
 }
 
-export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip, game, onClose, children, isReady = false }: ShipActionPanelProps) {
+export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip, game, onClose, children, isReady = false, ignoreClicksWithin }: ShipActionPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Handle ESC key press
@@ -32,7 +37,13 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
   // Handle click outside panel
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (isOpen && panelRef.current && !panelRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        isOpen &&
+        panelRef.current &&
+        !panelRef.current.contains(target) &&
+        !ignoreClicksWithin?.current?.contains(target)
+      ) {
         onClose();
       }
     };
@@ -46,7 +57,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
       clearTimeout(timeoutId);
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, ignoreClicksWithin]);
 
   // Focus management
   useEffect(() => {
@@ -78,7 +89,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
         position: "fixed",
         right: 0,
         top: "80px",
-        width: "360px",
+        width: SHIP_ACTION_PANEL_WIDTH,
         height: "calc(100vh - 80px)",
         background: "#f2ebdc",
         borderLeft: "3px solid #8b7355",

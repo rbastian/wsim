@@ -1,0 +1,221 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { api } from "../api/client";
+import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
+import type { Game } from "../types/game";
+
+vi.mock("../api/client");
+
+const mockedApi = vi.mocked(api);
+
+const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
+const DRIFT_SUMMARY = "FS Vengeur drifted 1 hex";
+const FIRE_SUMMARY =
+  "HMS Swift fired L broadside at FS Vengeur (aiming at hull): 4 hits, 2 crew casualties";
+
+function twoTurnLog() {
+  return [
+    makeEvent({ turn_number: 1, event_type: "movement", summary: MOVE_SUMMARY }),
+    makeEvent({ turn_number: 1, event_type: "drift", summary: DRIFT_SUMMARY }),
+    makeEvent({
+      turn_number: 2,
+      phase: "combat",
+      event_type: "broadside_fire",
+      summary: FIRE_SUMMARY,
+      metadata: { hits: 4, crew_casualties: 2 },
+    }),
+  ];
+}
+
+async function findEventLog() {
+  return screen.findByRole("region", { name: /event log/i });
+}
+
+function logEntries(log: HTMLElement) {
+  return within(log)
+    .getAllByRole("listitem")
+    .map((item) => item.textContent ?? "");
+}
+
+function liveRegion() {
+  return document.getElementById("sr-live-region") as HTMLElement;
+}
+
+function alertRegion() {
+  return document.getElementById("sr-alert-region") as HTMLElement;
+}
+
+function shipPanel() {
+  return document.getElementById("ship-actions") as HTMLElement;
+}
+
+describe("GamePage event log", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the log outside the ship action panel, newest first", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({ turn_number: 2, phase: "combat", event_log: twoTurnLog() })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    expect(log.closest(".ship-action-panel")).toBeNull();
+
+    const entries = logEntries(log);
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toContain(FIRE_SUMMARY);
+    expect(entries[1]).toContain(DRIFT_SUMMARY);
+    expect(entries[2]).toContain(MOVE_SUMMARY);
+    expect(screen.getAllByRole("region", { name: /event log/i })).toHaveLength(1);
+  });
+
+  it("shows hits and crew casualties for a broadside", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({ turn_number: 2, phase: "combat", event_log: twoTurnLog() })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(within(fireEntry).getByText("Hits: 4")).toBeInTheDocument();
+    expect(within(fireEntry).getByText("Crew casualties: 2")).toBeInTheDocument();
+  });
+
+  it("shows only the summary when broadside metadata is missing", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({ phase: "combat", event_type: "broadside_fire", summary: FIRE_SUMMARY }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    expect(within(log).getByText(FIRE_SUMMARY)).toBeInTheDocument();
+    expect(within(log).queryByText(/Hits:/)).toBeNull();
+    expect(within(log).queryByText(/Crew casualties:/)).toBeNull();
+  });
+
+  it("collapses and expands with a named button", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame({ event_log: twoTurnLog() }));
+    renderGamePage();
+
+    const log = await findEventLog();
+    const collapse = within(log).getByRole("button", { name: /collapse event log/i });
+    expect(collapse).toHaveAttribute("aria-expanded", "true");
+    expect(within(log).getByText(MOVE_SUMMARY)).toBeVisible();
+
+    await user.click(collapse);
+    const expand = within(log).getByRole("button", { name: /expand event log/i });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expect(within(log).queryByText(MOVE_SUMMARY)).not.toBeVisible();
+
+    await user.click(expand);
+    expect(within(log).getByText(MOVE_SUMMARY)).toBeVisible();
+  });
+
+  it("adds and announces a new broadside after firing, without remounting", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({
+      phase: "combat",
+      event_log: [makeEvent({ summary: MOVE_SUMMARY })],
+    });
+    const after: Game = {
+      ...before,
+      ships: {
+        ...before.ships,
+        p1_frigate: { ...before.ships.p1_frigate, load_L: "E" },
+      },
+      event_log: [
+        ...before.event_log,
+        makeEvent({
+          phase: "combat",
+          event_type: "broadside_fire",
+          summary: FIRE_SUMMARY,
+          metadata: { hits: 4, crew_casualties: 2 },
+        }),
+      ],
+    };
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.getBroadsideArc.mockResolvedValue({
+      arc_hexes: [],
+      ships_in_arc: ["p2_frigate"],
+      valid_targets: ["p2_frigate"],
+      closest_distance: 2,
+    });
+    mockedApi.fireBroadside.mockResolvedValue({ state: after, events: [] });
+    renderGamePage();
+
+    const log = await findEventLog();
+    expect(within(log).queryByText(FIRE_SUMMARY)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(await screen.findByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await screen.findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(screen.getByRole("button", { name: /^Fire port broadside/ }));
+
+    expect(await within(log).findByText(FIRE_SUMMARY)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /event log/i })).toBe(log);
+    expect(mockedApi.getGame).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(liveRegion()).toHaveTextContent(FIRE_SUMMARY));
+    expect(liveRegion()).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("announces the newest event after movement resolves", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({
+      p1_orders: { turn_number: 1, side: "P1", orders: [], ready: true },
+      p2_orders: { turn_number: 1, side: "P2", orders: [], ready: true },
+    });
+    const after: Game = {
+      ...before,
+      phase: "combat",
+      event_log: [
+        makeEvent({ summary: MOVE_SUMMARY }),
+        makeEvent({ event_type: "drift", summary: DRIFT_SUMMARY }),
+      ],
+    };
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.resolveMovement.mockResolvedValue({ state: after, events: after.event_log });
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /resolve movement/i }));
+
+    const log = await findEventLog();
+    expect(await within(log).findByText(DRIFT_SUMMARY)).toBeInTheDocument();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent(DRIFT_SUMMARY));
+    expect(liveRegion()).toHaveAttribute("aria-live", "polite");
+    expect(liveRegion()).not.toHaveTextContent(/phase changed/i);
+    await waitFor(() => expect(alertRegion()).toHaveTextContent("Phase changed to Combat Phase"));
+    expect(alertRegion()).not.toHaveTextContent(DRIFT_SUMMARY);
+  });
+
+  it("keeps the selected ship's panel open when the log is clicked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(makeGame({ event_log: twoTurnLog() }));
+    renderGamePage();
+
+    const log = await findEventLog();
+    await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
+    expect(shipPanel()).toHaveClass("open");
+
+    // The panel starts listening for outside clicks 100ms after it opens
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(within(log).getByRole("button", { name: /collapse event log/i }));
+
+    // A dismissal would clear the selection 300ms later and unmount the panel
+    act(() => vi.advanceTimersByTime(400));
+    expect(shipPanel()).toHaveClass("open");
+  });
+});
