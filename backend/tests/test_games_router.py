@@ -1490,8 +1490,8 @@ class TestAdditionalErrorPaths:
         assert "no legal targets" in response.json()["detail"].lower()
 
 
-class TestAdditionalErrorPaths:
-    """Tests for additional error paths to improve coverage."""
+class TestGetAndDeleteGame:
+    """Tests for getting and deleting games."""
 
     def test_get_game_not_found(self) -> None:
         """Test getting a game that doesn't exist (line 161)."""

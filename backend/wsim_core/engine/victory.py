@@ -13,7 +13,7 @@ class VictoryResult:
         game_ended: bool,
         winner: str | None = None,
         reason: str | None = None,
-        details: dict[str, int] | None = None,
+        details: dict[str, int] | dict[str, str] | None = None,
     ):
         """Initialize victory result.
 
