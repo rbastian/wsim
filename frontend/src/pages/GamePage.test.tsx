@@ -287,6 +287,54 @@ describe("GamePage after the game ends", () => {
 
     expect(within(await endBanner()).getByText("FS Vengeur struck")).toBeInTheDocument();
   });
+
+  it("clears the broadside arc and targets when a winning shot ends the game", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({ phase: "combat" });
+    const won = endedGame();
+    const pendingArcs: Array<() => void> = [];
+    mockedApi.getBroadsideArc.mockImplementation((_gameId, _shipId, broadside) =>
+      broadside === "L"
+        ? Promise.resolve({
+            arc_hexes: [[5, 3]],
+            ships_in_arc: ["p2_frigate"],
+            valid_targets: ["p2_frigate"],
+            closest_distance: 2,
+          })
+        : new Promise((resolve) => {
+            pendingArcs.push(() =>
+              resolve({
+                arc_hexes: [[5, 4]],
+                ships_in_arc: ["p2_frigate"],
+                valid_targets: ["p2_frigate"],
+                closest_distance: 2,
+              })
+            );
+          })
+    );
+    let resolveFire: () => void = () => {};
+    mockedApi.fireBroadside.mockImplementation(
+      () => new Promise((resolve) => (resolveFire = () => resolve({ state: won, events: [] })))
+    );
+    mockedApi.getGame.mockResolvedValue(before);
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
+    // Another arc request is still in flight when the winning shot lands
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
+    expect(pendingArcs.length).toBeGreaterThan(0);
+
+    await act(async () => resolveFire());
+    await act(async () => pendingArcs.forEach((resolve) => resolve()));
+
+    expect(await endBanner()).toBeInTheDocument();
+    // Arc hexes are drawn with a combat red border, and valid targets pulse their stroke
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]')).toHaveLength(0);
+    expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
+  });
 });
 
 describe("GamePage ship selection", () => {

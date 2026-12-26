@@ -215,6 +215,9 @@ export function GamePage() {
 
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
+      // The combat controls unmount, so drop their arc, target and any arc request in flight
+      resetArc();
+      setSelectedTargetId(null);
       urgent.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
     }
 
