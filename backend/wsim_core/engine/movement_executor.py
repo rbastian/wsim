@@ -57,18 +57,16 @@ class MovementExecutionResult(BaseModel):
 def turn_left(facing: Facing) -> Facing:
     """Rotate facing 60 degrees counter-clockwise (left).
 
-    In hex grids, turns are 60 degrees. With 8 compass directions,
-    a full 360-degree rotation takes 6 steps (60 * 6 = 360).
+    A flat-top hex has six directions, so six turns make a full circle:
+    N -> NW -> SW -> S -> SE -> NE -> N.
     """
     rotation_map = {
         Facing.N: Facing.NW,
-        Facing.NE: Facing.N,
-        Facing.E: Facing.NE,
-        Facing.SE: Facing.E,
-        Facing.S: Facing.SE,
+        Facing.NW: Facing.SW,
         Facing.SW: Facing.S,
-        Facing.W: Facing.SW,
-        Facing.NW: Facing.W,
+        Facing.S: Facing.SE,
+        Facing.SE: Facing.NE,
+        Facing.NE: Facing.N,
     }
     return rotation_map[facing]
 
@@ -76,20 +74,31 @@ def turn_left(facing: Facing) -> Facing:
 def turn_right(facing: Facing) -> Facing:
     """Rotate facing 60 degrees clockwise (right).
 
-    In hex grids, turns are 60 degrees. With 8 compass directions,
-    a full 360-degree rotation takes 6 steps (60 * 6 = 360).
+    A flat-top hex has six directions, so six turns make a full circle:
+    N -> NE -> SE -> S -> SW -> NW -> N.
     """
     rotation_map = {
         Facing.N: Facing.NE,
-        Facing.NE: Facing.E,
-        Facing.E: Facing.SE,
+        Facing.NE: Facing.SE,
         Facing.SE: Facing.S,
         Facing.S: Facing.SW,
-        Facing.SW: Facing.W,
-        Facing.W: Facing.NW,
+        Facing.SW: Facing.NW,
         Facing.NW: Facing.N,
     }
     return rotation_map[facing]
+
+
+def opposite_facing(facing: Facing) -> Facing:
+    """Return the direction 180 degrees from facing (N/S, NE/SW, SE/NW)."""
+    opposite_map = {
+        Facing.N: Facing.S,
+        Facing.NE: Facing.SW,
+        Facing.SE: Facing.NW,
+        Facing.S: Facing.N,
+        Facing.SW: Facing.NE,
+        Facing.NW: Facing.SE,
+    }
+    return opposite_map[facing]
 
 
 def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
@@ -119,9 +128,6 @@ def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
         Facing.S: (0, 1, 1),
         Facing.SW: (-1, 0, 1),
         Facing.NW: (-1, -1, 0),
-        # Cardinal directions map to their closest hex neighbor
-        Facing.E: (1, 0, 0),  # Directly east
-        Facing.W: (-1, 0, 0),  # Directly west
     }
 
     col_offset, row_offset_even, row_offset_odd = direction_offsets[direction]
@@ -142,20 +148,7 @@ def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
     Returns:
         Stern hex coordinate
     """
-    # Get the opposite direction (180 degrees)
-    opposite_facing_map = {
-        Facing.N: Facing.S,
-        Facing.NE: Facing.SW,
-        Facing.E: Facing.W,
-        Facing.SE: Facing.NW,
-        Facing.S: Facing.N,
-        Facing.SW: Facing.NE,
-        Facing.W: Facing.E,
-        Facing.NW: Facing.SE,
-    }
-
-    opposite_direction = opposite_facing_map[facing]
-    return get_adjacent_hex(bow, opposite_direction)
+    return get_adjacent_hex(bow, opposite_facing(facing))
 
 
 def execute_ship_turn(ship: Ship, turn_direction: MovementActionType) -> Ship:
@@ -221,8 +214,6 @@ def execute_ship_forward_movement(
             Facing.S: (0, 1, 1),
             Facing.SW: (-1, 0, 1),
             Facing.NW: (-1, -1, 0),
-            Facing.E: (1, 0, 0),
-            Facing.W: (-1, 0, 0),
         }
 
         col_offset, row_offset_even, row_offset_odd = direction_offsets[ship.facing]

@@ -56,7 +56,7 @@ def ship_p2() -> Ship:
         side=Side.P2,
         bow_hex=HexCoord(col=12, row=10),
         stern_hex=HexCoord(col=13, row=10),
-        facing=Facing.W,
+        facing=Facing.NW,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,

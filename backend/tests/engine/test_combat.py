@@ -31,7 +31,7 @@ def firing_ship():
         side=Side.P1,
         bow_hex=HexCoord(col=5, row=5),
         stern_hex=HexCoord(col=5, row=6),
-        facing=Facing.E,
+        facing=Facing.N,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,
@@ -55,7 +55,7 @@ def target_ship():
         side=Side.P2,
         bow_hex=HexCoord(col=8, row=5),  # 3 hexes away
         stern_hex=HexCoord(col=8, row=6),
-        facing=Facing.W,
+        facing=Facing.NW,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,
@@ -448,7 +448,7 @@ class TestGetLegalTargets:
                 side=Side.P1,
                 bow_hex=HexCoord(col=8, row=5),
                 stern_hex=HexCoord(col=8, row=6),
-                facing=Facing.W,
+                facing=Facing.NW,
                 battle_sail_speed=4,
                 guns_L=10,
                 guns_R=10,
@@ -467,16 +467,16 @@ class TestGetLegalTargets:
     def test_enemy_out_of_arc_no_targets(self, firing_ship):
         """Test that enemy out of broadside arc is not a legal target."""
         # Enemy ahead/north (out of right broadside arc)
-        # Right broadside for ship facing E fires to starboard (south)
+        # Right broadside for ship facing N fires to starboard (east)
         all_ships = {
             "firing": firing_ship,
             "enemy": Ship(
                 id="enemy",
                 name="FS Enemy",
                 side=Side.P2,
-                bow_hex=HexCoord(col=8, row=2),  # North/ahead (out of starboard arc)
-                stern_hex=HexCoord(col=8, row=3),
-                facing=Facing.W,
+                bow_hex=HexCoord(col=5, row=1),  # North/ahead (out of starboard arc)
+                stern_hex=HexCoord(col=5, row=2),
+                facing=Facing.NW,
                 battle_sail_speed=4,
                 guns_L=10,
                 guns_R=10,
@@ -489,7 +489,7 @@ class TestGetLegalTargets:
             ),
         }
 
-        # Right broadside fires south, enemy is north
+        # Right broadside fires east, enemy is dead ahead
         targets = get_legal_targets(firing_ship, all_ships, Broadside.R)
         assert len(targets) == 0
 
@@ -511,7 +511,7 @@ class TestGetLegalTargets:
             side=Side.P2,
             bow_hex=HexCoord(col=7, row=5),  # 2 hexes away
             stern_hex=HexCoord(col=7, row=6),
-            facing=Facing.W,
+            facing=Facing.NW,
             battle_sail_speed=4,
             guns_L=10,
             guns_R=10,
@@ -529,7 +529,7 @@ class TestGetLegalTargets:
             side=Side.P2,
             bow_hex=HexCoord(col=10, row=5),  # 5 hexes away
             stern_hex=HexCoord(col=10, row=6),
-            facing=Facing.W,
+            facing=Facing.NW,
             battle_sail_speed=4,
             guns_L=10,
             guns_R=10,
@@ -556,7 +556,7 @@ class TestGetLegalTargets:
             side=Side.P2,
             bow_hex=HexCoord(col=8, row=5),  # 3 hexes away
             stern_hex=HexCoord(col=8, row=6),
-            facing=Facing.W,
+            facing=Facing.NW,
             battle_sail_speed=4,
             guns_L=10,
             guns_R=10,
@@ -574,7 +574,7 @@ class TestGetLegalTargets:
             side=Side.P2,
             bow_hex=HexCoord(col=8, row=7),  # Also 3 hexes away
             stern_hex=HexCoord(col=8, row=8),
-            facing=Facing.W,
+            facing=Facing.NW,
             battle_sail_speed=4,
             guns_L=10,
             guns_R=10,
@@ -595,14 +595,14 @@ class TestGetLegalTargets:
 
     def test_struck_ship_not_targetable(self, firing_ship):
         """Test that struck ships cannot be targeted."""
-        # Both ships in right broadside arc (starboard/south for ship facing E)
+        # Both ships in right broadside arc (starboard/east for ship facing N)
         struck_enemy = Ship(
             id="struck",
             name="FS Struck",
             side=Side.P2,
             bow_hex=HexCoord(col=7, row=6),
             stern_hex=HexCoord(col=7, row=7),
-            facing=Facing.W,
+            facing=Facing.NW,
             battle_sail_speed=4,
             guns_L=10,
             guns_R=10,
@@ -621,7 +621,7 @@ class TestGetLegalTargets:
             side=Side.P2,
             bow_hex=HexCoord(col=9, row=7),
             stern_hex=HexCoord(col=9, row=8),
-            facing=Facing.W,
+            facing=Facing.NW,
             battle_sail_speed=4,
             guns_L=10,
             guns_R=10,

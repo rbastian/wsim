@@ -1,19 +1,18 @@
 // WindRose SVG component with directional pointer
 
 interface WindRoseProps {
-  direction: string; // "N", "NE", "E", "SE", "S", "SW", "W", "NW"
+  direction: string; // "N", "NE", "SE", "S", "SW", "NW"
   size?: number;
 }
 
+// Compass angles of the six flat-top hex directions (N = 0, clockwise)
 const DIRECTION_ANGLES: Record<string, number> = {
   N: 0,
-  NE: 45,
-  E: 90,
-  SE: 135,
+  NE: 60,
+  SE: 120,
   S: 180,
-  SW: 225,
-  W: 270,
-  NW: 315,
+  SW: 240,
+  NW: 300,
 };
 
 export function WindRose({ direction, size = 60 }: WindRoseProps) {
@@ -53,31 +52,16 @@ export function WindRose({ direction, size = 60 }: WindRoseProps) {
         opacity="0.5"
       />
 
-      {/* Cardinal directions background */}
-      {[0, 90, 180, 270].map((deg, i) => (
+      {/* Six hex directions background */}
+      {Object.values(DIRECTION_ANGLES).map((deg) => (
         <line
-          key={`cardinal-${i}`}
+          key={`direction-${deg}`}
           x1="50"
           y1="50"
           x2="50"
           y2="10"
           stroke="#8b7355"
           strokeWidth="2"
-          opacity="0.3"
-          transform={`rotate(${deg} 50 50)`}
-        />
-      ))}
-
-      {/* Intercardinal directions background */}
-      {[45, 135, 225, 315].map((deg, i) => (
-        <line
-          key={`intercardinal-${i}`}
-          x1="50"
-          y1="50"
-          x2="50"
-          y2="15"
-          stroke="#8b7355"
-          strokeWidth="1"
           opacity="0.3"
           transform={`rotate(${deg} 50 50)`}
         />

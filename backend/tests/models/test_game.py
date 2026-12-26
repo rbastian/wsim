@@ -19,7 +19,7 @@ def create_test_ship(ship_id: str, name: str, side: Side, bow_col: int, bow_row:
         side=side,
         bow_hex=HexCoord(col=bow_col, row=bow_row),
         stern_hex=HexCoord(col=bow_col - 1, row=bow_row),
-        facing=Facing.E,
+        facing=Facing.SE,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,
@@ -42,7 +42,7 @@ def test_game_creation_minimal() -> None:
         scenario_id="test_scenario",
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship_1": ship1, "ship_2": ship2},
     )
 
@@ -52,7 +52,7 @@ def test_game_creation_minimal() -> None:
     assert game.phase == GamePhase.PLANNING  # Default
     assert game.map_width == 25
     assert game.map_height == 20
-    assert game.wind_direction == WindDirection.W
+    assert game.wind_direction == WindDirection.SW
     assert len(game.ships) == 2
     assert game.p1_orders is None  # Default
     assert game.p2_orders is None  # Default
@@ -78,7 +78,7 @@ def test_game_with_orders() -> None:
         scenario_id="test_scenario",
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship_1": ship1, "ship_2": ship2},
         p1_orders=p1_orders,
     )
@@ -98,7 +98,7 @@ def test_game_get_ship() -> None:
         scenario_id="test_scenario",
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship_1": ship1, "ship_2": ship2},
     )
 
@@ -122,7 +122,7 @@ def test_game_get_ships_by_side() -> None:
         scenario_id="test_scenario",
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship_1": ship1, "ship_2": ship2, "ship_3": ship3},
     )
 
@@ -144,7 +144,7 @@ def test_game_add_event() -> None:
         scenario_id="test_scenario",
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship_1": ship1},
     )
 
@@ -171,7 +171,7 @@ def test_game_validation_positive_dimensions() -> None:
             scenario_id="test_scenario",
             map_width=0,  # Invalid
             map_height=20,
-            wind_direction=WindDirection.W,
+            wind_direction=WindDirection.SW,
             ships={"ship_1": ship1},
         )
 
@@ -181,7 +181,7 @@ def test_game_validation_positive_dimensions() -> None:
             scenario_id="test_scenario",
             map_width=25,
             map_height=-1,  # Invalid
-            wind_direction=WindDirection.W,
+            wind_direction=WindDirection.SW,
             ships={"ship_1": ship1},
         )
 
@@ -195,7 +195,7 @@ def test_game_with_turn_limit() -> None:
         scenario_id="test_scenario",
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship_1": ship1},
         turn_limit=20,
     )
@@ -214,6 +214,6 @@ def test_game_validation_positive_turn_number() -> None:
             turn_number=0,  # Invalid
             map_width=25,
             map_height=20,
-            wind_direction=WindDirection.W,
+            wind_direction=WindDirection.SW,
             ships={"ship_1": ship1},
         )

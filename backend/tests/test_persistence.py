@@ -70,7 +70,7 @@ def sample_game():
         phase=GamePhase.PLANNING,
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship1": ship1, "ship2": ship2},
         turn_limit=20,
         victory_condition="first_struck",
@@ -326,3 +326,27 @@ def test_roundtrip_multiple_times(temp_save_dir, sample_game):
         persistence.save_game(sample_game)
         loaded_game = persistence.load_game(sample_game.id)
         assert loaded_game.turn_number == i + 1
+
+
+@pytest.mark.parametrize(
+    ("path", "bad_value"),
+    [(("ships", "ship1", "facing"), "E"), (("wind_direction",), "W")],
+)
+def test_load_game_with_old_eight_way_direction_fails(temp_save_dir, sample_game, path, bad_value):
+    """A saved game with an E or W facing or wind fails to load with a clear error."""
+    persistence = GamePersistence(temp_save_dir)
+    file_path = persistence.save_game(sample_game)
+
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+    target = data
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = bad_value
+    file_path.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(ValueError) as exc_info:
+        persistence.load_game(sample_game.id)
+
+    message = str(exc_info.value)
+    assert ".".join(path) in message
+    assert f"'{bad_value}'" in message

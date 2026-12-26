@@ -52,26 +52,14 @@ def test_get_downwind_direction_south():
     assert get_downwind_direction(WindDirection.S) == WindDirection.N
 
 
-def test_get_downwind_direction_east():
-    """Wind from East blows West."""
-    assert get_downwind_direction(WindDirection.E) == WindDirection.W
-
-
-def test_get_downwind_direction_west():
-    """Wind from West blows East."""
-    assert get_downwind_direction(WindDirection.W) == WindDirection.E
-
-
-def test_get_downwind_direction_all_compass_points():
-    """Verify all 8 compass directions map correctly."""
+def test_get_downwind_direction_all_six_directions():
+    """Each of the six winds blows toward its opposite hex direction."""
     expected = {
         WindDirection.N: WindDirection.S,
         WindDirection.NE: WindDirection.SW,
-        WindDirection.E: WindDirection.W,
         WindDirection.SE: WindDirection.NW,
         WindDirection.S: WindDirection.N,
         WindDirection.SW: WindDirection.NE,
-        WindDirection.W: WindDirection.E,
         WindDirection.NW: WindDirection.SE,
     }
 
@@ -182,16 +170,16 @@ def test_apply_drift_resets_counter():
 
 def test_apply_drift_moves_bow_and_stern():
     """Both bow and stern move when drifting."""
-    ship = create_test_ship(bow=(10, 10), facing=Facing.E, turns_without_bow_advance=2)
+    ship = create_test_ship(bow=(10, 10), facing=Facing.SE, turns_without_bow_advance=2)
     # Manually set stern for this test
-    ship = ship.model_copy(update={"stern_hex": HexCoord(col=9, row=10)})
+    ship = ship.model_copy(update={"stern_hex": HexCoord(col=9, row=9)})
     original_bow = ship.bow_hex
     original_stern = ship.stern_hex
     ships = {"ship1": ship}
 
-    updated_ships, result = apply_drift(ships, WindDirection.E, 25, 20, 1)
+    updated_ships, result = apply_drift(ships, WindDirection.NE, 25, 20, 1)
 
-    # Wind from E blows W
+    # Wind from NE blows SW
     new_bow = updated_ships["ship1"].bow_hex
     new_stern = updated_ships["ship1"].stern_hex
 

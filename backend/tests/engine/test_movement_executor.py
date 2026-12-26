@@ -58,7 +58,7 @@ def test_turn_left_from_north():
 def test_turn_left_full_rotation():
     """Test a full left rotation returns to original facing."""
     facing = Facing.N
-    for _ in range(8):  # 8 facings * 45 degrees each = 360 degrees
+    for _ in range(6):  # 6 hex directions * 60 degrees each = 360 degrees
         facing = turn_left(facing)
     assert facing == Facing.N
 
@@ -71,37 +71,33 @@ def test_turn_right_from_north():
 def test_turn_right_full_rotation():
     """Test a full right rotation returns to original facing."""
     facing = Facing.N
-    for _ in range(8):  # 8 facings * 45 degrees each = 360 degrees
+    for _ in range(6):  # 6 hex directions * 60 degrees each = 360 degrees
         facing = turn_right(facing)
     assert facing == Facing.N
 
 
 def test_turn_left_all_facings():
-    """Test turn_left for all 8 facings."""
+    """Test turn_left for all 6 facings."""
     expected = {
         Facing.N: Facing.NW,
-        Facing.NE: Facing.N,
-        Facing.E: Facing.NE,
-        Facing.SE: Facing.E,
-        Facing.S: Facing.SE,
+        Facing.NW: Facing.SW,
         Facing.SW: Facing.S,
-        Facing.W: Facing.SW,
-        Facing.NW: Facing.W,
+        Facing.S: Facing.SE,
+        Facing.SE: Facing.NE,
+        Facing.NE: Facing.N,
     }
     for facing, expected_result in expected.items():
         assert turn_left(facing) == expected_result
 
 
 def test_turn_right_all_facings():
-    """Test turn_right for all 8 facings."""
+    """Test turn_right for all 6 facings."""
     expected = {
         Facing.N: Facing.NE,
-        Facing.NE: Facing.E,
-        Facing.E: Facing.SE,
+        Facing.NE: Facing.SE,
         Facing.SE: Facing.S,
         Facing.S: Facing.SW,
-        Facing.SW: Facing.W,
-        Facing.W: Facing.NW,
+        Facing.SW: Facing.NW,
         Facing.NW: Facing.N,
     }
     for facing, expected_result in expected.items():
@@ -132,8 +128,6 @@ def test_get_adjacent_hex_all_directions_even_col():
         Facing.S: HexCoord(col=10, row=11),
         Facing.SW: HexCoord(col=9, row=10),
         Facing.NW: HexCoord(col=9, row=9),
-        Facing.E: HexCoord(col=11, row=10),
-        Facing.W: HexCoord(col=9, row=10),
     }
     for direction, expected_hex in expected.items():
         adjacent = get_adjacent_hex(hex_coord, direction)
@@ -150,8 +144,6 @@ def test_get_adjacent_hex_all_directions_odd_col():
         Facing.S: HexCoord(col=11, row=11),
         Facing.SW: HexCoord(col=10, row=11),
         Facing.NW: HexCoord(col=10, row=10),
-        Facing.E: HexCoord(col=12, row=10),
-        Facing.W: HexCoord(col=10, row=10),
     }
     for direction, expected_hex in expected.items():
         adjacent = get_adjacent_hex(hex_coord, direction)
@@ -175,8 +167,6 @@ def test_calculate_stern_from_bow_all_facings_even_col():
         Facing.S: HexCoord(col=10, row=9),
         Facing.SW: HexCoord(col=11, row=9),
         Facing.NW: HexCoord(col=11, row=10),
-        Facing.E: HexCoord(col=9, row=10),
-        Facing.W: HexCoord(col=11, row=10),
     }
     for facing, expected_stern in expected.items():
         stern = calculate_stern_from_bow(bow, facing)
@@ -193,8 +183,6 @@ def test_calculate_stern_from_bow_all_facings_odd_col():
         Facing.S: HexCoord(col=11, row=9),
         Facing.SW: HexCoord(col=12, row=10),
         Facing.NW: HexCoord(col=12, row=11),
-        Facing.E: HexCoord(col=10, row=10),
-        Facing.W: HexCoord(col=12, row=10),
     }
     for facing, expected_stern in expected.items():
         stern = calculate_stern_from_bow(bow, facing)
@@ -235,10 +223,10 @@ def test_execute_ship_turn_invalid_direction(sample_ship: Ship):
 def test_execute_ship_turn_sequence(sample_ship: Ship):
     """Test a sequence of turns."""
     ship = sample_ship
-    # Turn left twice from N: N -> NW -> W
+    # Turn left twice from N: N -> NW -> SW
     ship = execute_ship_turn(ship, MovementActionType.TURN_LEFT)
     ship = execute_ship_turn(ship, MovementActionType.TURN_LEFT)
-    assert ship.facing == Facing.W
+    assert ship.facing == Facing.SW
 
 
 # ============================================================================

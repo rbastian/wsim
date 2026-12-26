@@ -51,27 +51,25 @@ def _get_broadside_directions(facing: Facing, broadside: Broadside) -> list[Faci
     """Get the primary directions for a broadside arc.
 
     Returns the perpendicular directions to the ship's facing.
-    For each broadside, we return the three directions that form
-    a ~90 degree cone perpendicular to the ship's facing.
+    For each broadside, we return the two hex directions 60 and 120 degrees
+    off the ship's facing on that side.
 
     Args:
         facing: Ship's facing direction
         broadside: Which broadside (L or R)
 
     Returns:
-        List of 3 facing directions that define the broadside arc
+        List of 2 facing directions that define the broadside arc
     """
     # Define perpendicular directions for each facing
     # Each entry is (left_broadside_directions, right_broadside_directions)
     perpendicular_map: dict[Facing, tuple[list[Facing], list[Facing]]] = {
-        Facing.N: ([Facing.W, Facing.NW, Facing.SW], [Facing.E, Facing.NE, Facing.SE]),
-        Facing.NE: ([Facing.NW, Facing.N, Facing.W], [Facing.SE, Facing.S, Facing.E]),
-        Facing.E: ([Facing.N, Facing.NE, Facing.NW], [Facing.S, Facing.SE, Facing.SW]),
-        Facing.SE: ([Facing.NE, Facing.E, Facing.N], [Facing.SW, Facing.W, Facing.S]),
-        Facing.S: ([Facing.E, Facing.SE, Facing.NE], [Facing.W, Facing.SW, Facing.NW]),
-        Facing.SW: ([Facing.SE, Facing.S, Facing.E], [Facing.NW, Facing.N, Facing.W]),
-        Facing.W: ([Facing.S, Facing.SW, Facing.SE], [Facing.N, Facing.NW, Facing.NE]),
-        Facing.NW: ([Facing.SW, Facing.W, Facing.S], [Facing.NE, Facing.E, Facing.N]),
+        Facing.N: ([Facing.NW, Facing.SW], [Facing.NE, Facing.SE]),
+        Facing.NE: ([Facing.N, Facing.NW], [Facing.SE, Facing.S]),
+        Facing.SE: ([Facing.NE, Facing.N], [Facing.S, Facing.SW]),
+        Facing.S: ([Facing.SE, Facing.NE], [Facing.SW, Facing.NW]),
+        Facing.SW: ([Facing.S, Facing.SE], [Facing.NW, Facing.N]),
+        Facing.NW: ([Facing.SW, Facing.S], [Facing.N, Facing.NE]),
     }
 
     left_dirs, right_dirs = perpendicular_map[facing]
@@ -134,11 +132,9 @@ def _get_adjacent_directions(direction: Facing) -> list[Facing]:
     all_directions = [
         Facing.N,
         Facing.NE,
-        Facing.E,
         Facing.SE,
         Facing.S,
         Facing.SW,
-        Facing.W,
         Facing.NW,
     ]
 

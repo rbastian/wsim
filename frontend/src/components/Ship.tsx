@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { Ship as ShipData, Facing } from '../types/game';
 import type { HexLayout } from '../types/hex';
 import { hexToPixel } from '../types/hex';
+import { FACING_SCREEN_ANGLES } from '../types/facing';
 
 interface ShipProps {
   ship: ShipData;
@@ -19,18 +20,7 @@ interface ShipProps {
 
 // Calculate a facing arrow for the bow
 function getFacingArrowPoints(center: { x: number; y: number }, hexSize: number, facing: Facing): string {
-  const angles: Record<Facing, number> = {
-    N: -90,
-    NE: -45,
-    E: 0,
-    SE: 45,
-    S: 90,
-    SW: 135,
-    W: 180,
-    NW: -135,
-  };
-
-  const angle = (angles[facing] * Math.PI) / 180;
+  const angle = (FACING_SCREEN_ANGLES[facing] * Math.PI) / 180;
   const arrowLength = hexSize * 0.6;
   const arrowWidth = hexSize * 0.3;
 

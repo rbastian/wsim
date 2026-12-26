@@ -11,28 +11,24 @@ class Side(str, Enum):
 
 
 class Facing(str, Enum):
-    """Ship facing direction (hex direction)."""
+    """Ship facing direction: one of the six neighbours of a flat-top hex."""
 
     N = "N"
     NE = "NE"
-    E = "E"
     SE = "SE"
     S = "S"
     SW = "SW"
-    W = "W"
     NW = "NW"
 
 
 class WindDirection(str, Enum):
-    """Wind direction."""
+    """Wind direction (where the wind comes from): one of the six hex directions."""
 
     N = "N"
     NE = "NE"
-    E = "E"
     SE = "SE"
     S = "S"
     SW = "SW"
-    W = "W"
     NW = "NW"
 
 

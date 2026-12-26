@@ -16,38 +16,34 @@ export interface MovementPath {
   finalPosition: PathStep;
 }
 
-// Turn left (counter-clockwise 60 degrees)
-function turnLeft(facing: Facing): Facing {
+// Turn left (counter-clockwise 60 degrees): N -> NW -> SW -> S -> SE -> NE -> N
+export function turnLeft(facing: Facing): Facing {
   const rotationMap: Record<Facing, Facing> = {
     N: 'NW',
-    NE: 'N',
-    E: 'NE',
-    SE: 'E',
-    S: 'SE',
+    NW: 'SW',
     SW: 'S',
-    W: 'SW',
-    NW: 'W',
+    S: 'SE',
+    SE: 'NE',
+    NE: 'N',
   };
   return rotationMap[facing];
 }
 
-// Turn right (clockwise 60 degrees)
-function turnRight(facing: Facing): Facing {
+// Turn right (clockwise 60 degrees): N -> NE -> SE -> S -> SW -> NW -> N
+export function turnRight(facing: Facing): Facing {
   const rotationMap: Record<Facing, Facing> = {
     N: 'NE',
-    NE: 'E',
-    E: 'SE',
+    NE: 'SE',
     SE: 'S',
     S: 'SW',
-    SW: 'W',
-    W: 'NW',
+    SW: 'NW',
     NW: 'N',
   };
   return rotationMap[facing];
 }
 
 // Get adjacent hex in given direction (odd-q vertical layout)
-function getAdjacentHex(hex: HexCoordinate, direction: Facing): HexCoordinate {
+export function getAdjacentHex(hex: HexCoordinate, direction: Facing): HexCoordinate {
   const isOddCol = hex.col % 2 === 1;
 
   // Direction offsets for odd-q vertical layout
@@ -59,8 +55,6 @@ function getAdjacentHex(hex: HexCoordinate, direction: Facing): HexCoordinate {
     S: [0, 1, 1],
     SW: [-1, 0, 1],
     NW: [-1, -1, 0],
-    E: [1, 0, 0],
-    W: [-1, 0, 0],
   };
 
   const [colOffset, rowOffsetEven, rowOffsetOdd] = directionOffsets[direction];
@@ -73,15 +67,13 @@ function getAdjacentHex(hex: HexCoordinate, direction: Facing): HexCoordinate {
 }
 
 // Calculate stern hex from bow and facing
-function calculateStern(bow: HexCoordinate, facing: Facing): HexCoordinate {
+export function calculateStern(bow: HexCoordinate, facing: Facing): HexCoordinate {
   const oppositeFacing: Record<Facing, Facing> = {
     N: 'S',
     NE: 'SW',
-    E: 'W',
     SE: 'NW',
     S: 'N',
     SW: 'NE',
-    W: 'E',
     NW: 'SE',
   };
 
