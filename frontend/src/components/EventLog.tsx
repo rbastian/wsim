@@ -1,6 +1,6 @@
 // Event log component for displaying game events, newest first
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { EventLogEntry, GamePhase } from "../types/game";
 
 interface EventLogProps {
@@ -10,7 +10,9 @@ interface EventLogProps {
 
 type FilterOption = "all" | GamePhase;
 
-export function EventLog({ events, currentTurn }: EventLogProps) {
+// Memoized: it stays mounted under the map, and GamePage re-renders often
+// (ship selection, path preview) while the events stay the same.
+export const EventLog = memo(function EventLog({ events, currentTurn }: EventLogProps) {
   const [filter, setFilter] = useState<FilterOption>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [isOpen, setIsOpen] = useState(true);
@@ -105,15 +107,7 @@ export function EventLog({ events, currentTurn }: EventLogProps) {
           aria-expanded={isOpen}
           aria-controls="event-log-body"
           aria-label={isOpen ? "Collapse event log" : "Expand event log"}
-          style={{
-            background: "none",
-            border: "1px solid #8b7355",
-            borderRadius: "4px",
-            color: "#2c1810",
-            cursor: "pointer",
-            fontSize: "12px",
-            padding: "2px 8px",
-          }}
+          style={{ ...selectStyle, background: "none", padding: "2px 8px" }}
         >
           {isOpen ? "▼" : "▲"}
         </button>
@@ -217,12 +211,11 @@ export function EventLog({ events, currentTurn }: EventLogProps) {
 
                 {/* Events for this turn */}
                 <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                  {turnEvents
-                    .map((event, idx) => ({ event, idx }))
+                  {[...turnEvents]
                     .reverse()
-                    .map(({ event, idx }) => (
+                    .map((event, i) => (
                       <li
-                        key={`${turn}-${idx}`}
+                        key={`${turn}-${turnEvents.length - 1 - i}`}
                         style={{
                           marginBottom: "6px",
                           padding: "8px 10px",
@@ -305,7 +298,7 @@ export function EventLog({ events, currentTurn }: EventLogProps) {
       </div>
     </section>
   );
-}
+});
 
 // Hits, casualties and the target's state after a broadside, from the event's
 // metadata. Each field shows only when the metadata has it.

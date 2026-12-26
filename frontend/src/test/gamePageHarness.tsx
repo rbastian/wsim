@@ -1,6 +1,6 @@
 // Test harness for GamePage: fixtures plus a render helper that wraps the page
 // in a MemoryRouter so useParams finds the game ID.
-// Tests that use it must mock the api client first, with mockApi from ./mockApi.
+// Tests that use it must mock the api client first: vi.mock("../api/client").
 
 import { render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";

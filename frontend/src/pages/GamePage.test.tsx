@@ -3,15 +3,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "../api/client";
 import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
-import type { mockApi } from "../test/mockApi";
 import type { Game } from "../types/game";
 
-vi.mock("../api/client", async () => {
-  const { mockApi } = await import("../test/mockApi");
-  return { api: mockApi() };
-});
+vi.mock("../api/client");
 
-const mockedApi = api as unknown as ReturnType<typeof mockApi>;
+const mockedApi = vi.mocked(api);
 
 const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
 const DRIFT_SUMMARY = "FS Vengeur drifted 1 hex";

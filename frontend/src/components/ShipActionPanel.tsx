@@ -4,6 +4,9 @@
 import { useEffect, useRef } from "react";
 import type { Ship, Game } from "../types/game";
 
+// Width of the panel at desktop sizes. GamePage keeps the event log clear of it.
+export const SHIP_ACTION_PANEL_WIDTH = "360px";
+
 interface ShipActionPanelProps {
   id?: string;
   isOpen: boolean;
@@ -78,7 +81,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
         position: "fixed",
         right: 0,
         top: "80px",
-        width: "360px",
+        width: SHIP_ACTION_PANEL_WIDTH,
         height: "calc(100vh - 80px)",
         background: "#f2ebdc",
         borderLeft: "3px solid #8b7355",

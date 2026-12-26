@@ -4,7 +4,7 @@ import { useParams } from "react-router-dom";
 import { useState, useEffect, useCallback } from "react";
 import { HexGrid } from "../components/HexGrid";
 import { TopHUD } from "../components/TopHUD";
-import { ShipActionPanel } from "../components/ShipActionPanel";
+import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
 import { PlanningControls } from "../components/PlanningControls";
 import { CombatControls } from "../components/CombatControls";
 import { ShipLogPanel } from "../components/ShipLogPanel";
@@ -18,7 +18,7 @@ import { api } from "../api/client";
 import type { Game, Ship, Broadside, BroadsideArcResponse } from "../types/game";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
-import { useScreenReader, type AnnouncementPriority } from "../hooks/useScreenReader";
+import { useScreenReader } from "../hooks/useScreenReader";
 
 export function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
@@ -172,7 +172,6 @@ export function GamePage() {
     // Collect the announcements into one message, because each announce
     // call replaces the one before it.
     const messages: string[] = [];
-    let priority: AnnouncementPriority = "polite";
 
     // Announce phase changes
     if (game && game.phase !== updatedGame.phase) {
@@ -183,20 +182,20 @@ export function GamePage() {
         reload: "Reload Phase",
       };
       messages.push(`Phase changed to ${phaseNames[updatedGame.phase] || updatedGame.phase}`);
-      priority = "assertive";
     }
 
     // Announce turn changes
     if (game && game.turn_number !== updatedGame.turn_number) {
       messages.push(`Advanced to Turn ${updatedGame.turn_number}`);
-      priority = "assertive";
     }
 
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
       messages.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
-      priority = "assertive";
     }
+
+    // Phase, turn and game-end news is urgent; an event summary alone is not
+    const priority = messages.length > 0 ? "assertive" : "polite";
 
     // Announce the newest event after movement resolves or a broadside fires
     const newEvents = game ? updatedGame.event_log.slice(game.event_log.length) : [];
@@ -363,7 +362,7 @@ export function GamePage() {
       <div
         style={{
           position: "relative",
-          marginRight: isPanelOpen && selectedShip ? "360px" : 0,
+          marginRight: isPanelOpen && selectedShip ? SHIP_ACTION_PANEL_WIDTH : 0,
           transition: "margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
           zIndex: 3,
         }}
