@@ -10,6 +10,10 @@ from ..models.common import Facing, GamePhase, WindDirection
 from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
+from .movement_executor import (
+    get_adjacent_hex_on_map,
+    opposite_facing,
+)
 
 
 class DriftResult(BaseModel):
@@ -30,17 +34,7 @@ def get_downwind_direction(wind_direction: WindDirection) -> WindDirection:
     Returns:
         Direction wind is blowing TO (downwind)
     """
-    opposite_map = {
-        WindDirection.N: WindDirection.S,
-        WindDirection.NE: WindDirection.SW,
-        WindDirection.E: WindDirection.W,
-        WindDirection.SE: WindDirection.NW,
-        WindDirection.S: WindDirection.N,
-        WindDirection.SW: WindDirection.NE,
-        WindDirection.W: WindDirection.E,
-        WindDirection.NW: WindDirection.SE,
-    }
-    return opposite_map[wind_direction]
+    return WindDirection(opposite_facing(Facing(wind_direction.value)).value)
 
 
 def update_drift_tracking(
@@ -85,7 +79,8 @@ def apply_drift(
     """Apply drift to ships that haven't advanced for 2 turns.
 
     Ships with turns_without_bow_advance >= 2 drift 1 hex downwind.
-    Both bow and stern move in the same direction.
+    The bow moves 1 hex downwind and the stern stays directly behind it,
+    so the ship keeps its facing.
 
     Args:
         ships: Dictionary of all ships by ship_id
@@ -107,52 +102,20 @@ def apply_drift(
     for ship_id, ship in ships.items():
         # Check if ship needs to drift
         if ship.turns_without_bow_advance >= 2:
-            # Calculate what the new positions would be (1 hex downwind)
-            # We need to check bounds before calling get_adjacent_hex since
-            # HexCoord validation will fail on negative values
+            # Move the bow 1 hex downwind, then put the stern behind it on the
+            # ship's axis. Offsetting the stern separately breaks the axis when
+            # bow and stern are on columns of different parity. Each hex is
+            # checked against the map edges before its HexCoord is built.
+            new_bow = get_adjacent_hex_on_map(ship.bow_hex, downwind_facing, map_width, map_height)
+            new_stern = (
+                get_adjacent_hex_on_map(
+                    new_bow, opposite_facing(ship.facing), map_width, map_height
+                )
+                if new_bow is not None
+                else None
+            )
 
-            # Calculate offsets manually to check bounds first
-            col = ship.bow_hex.col
-            row = ship.bow_hex.row
-            is_odd_col = col % 2 == 1
-
-            direction_offsets = {
-                Facing.N: (0, -1, -1),
-                Facing.NE: (1, -1, 0),
-                Facing.SE: (1, 0, 1),
-                Facing.S: (0, 1, 1),
-                Facing.SW: (-1, 0, 1),
-                Facing.NW: (-1, -1, 0),
-                Facing.E: (1, 0, 0),
-                Facing.W: (-1, 0, 0),
-            }
-
-            col_offset, row_offset_even, row_offset_odd = direction_offsets[downwind_facing]
-            row_offset = row_offset_odd if is_odd_col else row_offset_even
-
-            new_bow_col = col + col_offset
-            new_bow_row = row + row_offset
-
-            # Same for stern
-            stern_col = ship.stern_hex.col
-            stern_row = ship.stern_hex.row
-            stern_is_odd_col = stern_col % 2 == 1
-            stern_row_offset = row_offset_odd if stern_is_odd_col else row_offset_even
-
-            new_stern_col = stern_col + col_offset
-            new_stern_row = stern_row + stern_row_offset
-
-            # Validate bounds before creating HexCoord objects
-            if (
-                new_bow_col < 0
-                or new_bow_col >= map_width
-                or new_bow_row < 0
-                or new_bow_row >= map_height
-                or new_stern_col < 0
-                or new_stern_col >= map_width
-                or new_stern_row < 0
-                or new_stern_row >= map_height
-            ):
+            if new_bow is None or new_stern is None:
                 # Skip drift if it would go out of bounds
                 updated_ships[ship_id] = ship
                 events.append(
@@ -172,10 +135,6 @@ def apply_drift(
                     )
                 )
                 continue
-
-            # Now safe to create HexCoord objects
-            new_bow = HexCoord(col=new_bow_col, row=new_bow_row)
-            new_stern = HexCoord(col=new_stern_col, row=new_stern_row)
 
             # Apply drift
             updated_ships[ship_id] = ship.model_copy(

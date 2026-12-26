@@ -49,7 +49,7 @@ class TestGetShipsInArc:
 
     def test_empty_game_returns_no_ships(self):
         """No ships in arc when only the firing ship exists."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         all_ships = [firing_ship]
 
         result = get_ships_in_arc(firing_ship, all_ships, Broadside.R)
@@ -58,9 +58,9 @@ class TestGetShipsInArc:
 
     def test_finds_ship_with_bow_in_arc(self):
         """Ship is found when its bow is in firing arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         # R broadside fires south (increasing row), so place target at row 15
-        target_ship = create_test_ship("p2_ship1", Side.P2, (10, 15), Facing.E)
+        target_ship = create_test_ship("p2_ship1", Side.P2, (10, 15), Facing.N)
         all_ships = [firing_ship, target_ship]
 
         result = get_ships_in_arc(firing_ship, all_ships, Broadside.R)  # R broadside fires south
@@ -71,9 +71,9 @@ class TestGetShipsInArc:
 
     def test_finds_ship_with_stern_in_arc(self):
         """Ship is found when its stern is in firing arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         # R broadside fires south, place target so stern is in arc
-        target_ship = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.W)
+        target_ship = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.NW)
         all_ships = [firing_ship, target_ship]
 
         result = get_ships_in_arc(firing_ship, all_ships, Broadside.R)
@@ -83,7 +83,7 @@ class TestGetShipsInArc:
 
     def test_excludes_firing_ship(self):
         """Firing ship is never included in results."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         all_ships = [firing_ship]
 
         result = get_ships_in_arc(firing_ship, all_ships, Broadside.R)
@@ -92,8 +92,8 @@ class TestGetShipsInArc:
 
     def test_includes_friendly_ships(self):
         """get_ships_in_arc includes friendly ships (filtering is done elsewhere)."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 13), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 13), Facing.N)
         all_ships = [firing_ship, friendly_ship]
 
         result = get_ships_in_arc(firing_ship, all_ships, Broadside.R)
@@ -103,9 +103,9 @@ class TestGetShipsInArc:
 
     def test_respects_max_range(self):
         """Ships beyond max_range are excluded."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        close_ship = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.E)
-        far_ship = create_test_ship("p2_ship2", Side.P2, (10, 25), Facing.E)  # >10 hexes away
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        close_ship = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.N)
+        far_ship = create_test_ship("p2_ship2", Side.P2, (10, 25), Facing.N)  # >10 hexes away
         all_ships = [firing_ship, close_ship, far_ship]
 
         result = get_ships_in_arc(firing_ship, all_ships, Broadside.R, max_range=5)
@@ -120,8 +120,8 @@ class TestGetClosestEnemyInArc:
 
     def test_no_enemies_returns_none(self):
         """Returns None when no enemy ships in arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 13), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 13), Facing.N)
         all_ships = [firing_ship, friendly_ship]
 
         result = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.R)
@@ -130,8 +130,8 @@ class TestGetClosestEnemyInArc:
 
     def test_returns_only_enemy_in_arc(self):
         """Returns the enemy when only one enemy in arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        enemy_ship = create_test_ship("p2_ship1", Side.P2, (10, 13), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        enemy_ship = create_test_ship("p2_ship1", Side.P2, (10, 13), Facing.N)
         all_ships = [firing_ship, enemy_ship]
 
         result = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.R)
@@ -141,9 +141,9 @@ class TestGetClosestEnemyInArc:
 
     def test_returns_closest_when_multiple_enemies(self):
         """Returns closest enemy when multiple enemies in arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.E)
-        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.N)
+        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.N)
         all_ships = [firing_ship, close_enemy, far_enemy]
 
         result = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.R)
@@ -153,9 +153,9 @@ class TestGetClosestEnemyInArc:
 
     def test_ignores_friendly_ships(self):
         """Friendly ships don't affect closest enemy selection."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        very_close_friendly = create_test_ship("p1_ship2", Side.P1, (10, 11), Facing.E)
-        enemy_ship = create_test_ship("p2_ship1", Side.P2, (10, 15), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        very_close_friendly = create_test_ship("p1_ship2", Side.P1, (10, 11), Facing.N)
+        enemy_ship = create_test_ship("p2_ship1", Side.P2, (10, 15), Facing.N)
         all_ships = [firing_ship, very_close_friendly, enemy_ship]
 
         result = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.R)
@@ -165,9 +165,9 @@ class TestGetClosestEnemyInArc:
 
     def test_ignores_struck_ships(self):
         """Struck ships cannot be targeted."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        struck_enemy = create_test_ship("p2_ship1", Side.P2, (10, 12), Facing.E, struck=True)
-        active_enemy = create_test_ship("p2_ship2", Side.P2, (10, 16), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        struck_enemy = create_test_ship("p2_ship1", Side.P2, (10, 12), Facing.N, struck=True)
+        active_enemy = create_test_ship("p2_ship2", Side.P2, (10, 16), Facing.N)
         all_ships = [firing_ship, struck_enemy, active_enemy]
 
         result = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.R)
@@ -177,8 +177,8 @@ class TestGetClosestEnemyInArc:
 
     def test_returns_none_when_only_struck_enemies_in_arc(self):
         """Returns None when all enemies in arc are struck."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        struck_enemy = create_test_ship("p2_ship1", Side.P2, (10, 13), Facing.E, struck=True)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        struck_enemy = create_test_ship("p2_ship1", Side.P2, (10, 13), Facing.N, struck=True)
         all_ships = [firing_ship, struck_enemy]
 
         result = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.R)
@@ -189,9 +189,9 @@ class TestGetClosestEnemyInArc:
         """Left and right broadsides can have different closest targets."""
         firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.N)
         # West of firer (left broadside arc when facing north)
-        west_enemy = create_test_ship("p2_ship1", Side.P2, (7, 10), Facing.E)
+        west_enemy = create_test_ship("p2_ship1", Side.P2, (7, 10), Facing.N)
         # East of firer (right broadside arc when facing north)
-        east_enemy = create_test_ship("p2_ship2", Side.P2, (13, 10), Facing.E)
+        east_enemy = create_test_ship("p2_ship2", Side.P2, (13, 10), Facing.N)
         all_ships = [firing_ship, west_enemy, east_enemy]
 
         left_target = get_closest_enemy_in_arc(firing_ship, all_ships, Broadside.L)
@@ -208,9 +208,9 @@ class TestGetAllValidTargets:
 
     def test_returns_single_target_when_one_closest(self):
         """Returns list with one ship when there's a clear closest enemy."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.E)
-        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.N)
+        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.N)
         all_ships = [firing_ship, close_enemy, far_enemy]
 
         result = get_all_valid_targets(firing_ship, all_ships, Broadside.R)
@@ -220,10 +220,10 @@ class TestGetAllValidTargets:
 
     def test_returns_multiple_targets_when_equidistant(self):
         """Returns all targets at minimum distance when multiple are equidistant."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         # Place two enemies at roughly equal distance south
-        enemy1 = create_test_ship("p2_ship1", Side.P2, (9, 14), Facing.E)
-        enemy2 = create_test_ship("p2_ship2", Side.P2, (11, 14), Facing.E)
+        enemy1 = create_test_ship("p2_ship1", Side.P2, (9, 14), Facing.N)
+        enemy2 = create_test_ship("p2_ship2", Side.P2, (11, 14), Facing.N)
         all_ships = [firing_ship, enemy1, enemy2]
 
         result = get_all_valid_targets(firing_ship, all_ships, Broadside.R)
@@ -236,7 +236,7 @@ class TestGetAllValidTargets:
 
     def test_returns_empty_when_no_enemies(self):
         """Returns empty list when no valid enemies in arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         all_ships = [firing_ship]
 
         result = get_all_valid_targets(firing_ship, all_ships, Broadside.R)
@@ -249,7 +249,7 @@ class TestIsValidTarget:
 
     def test_cannot_target_self(self):
         """Ship cannot target itself."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         all_ships = [firing_ship]
 
         result = is_valid_target(firing_ship, firing_ship, all_ships, Broadside.R)
@@ -258,8 +258,8 @@ class TestIsValidTarget:
 
     def test_cannot_target_friendly_ship(self):
         """Ship cannot target friendly ships."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 13), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 13), Facing.N)
         all_ships = [firing_ship, friendly_ship]
 
         result = is_valid_target(firing_ship, friendly_ship, all_ships, Broadside.R)
@@ -268,8 +268,8 @@ class TestIsValidTarget:
 
     def test_cannot_target_struck_ship(self):
         """Struck ships cannot be targeted."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        struck_enemy = create_test_ship("p2_ship1", Side.P2, (10, 13), Facing.E, struck=True)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        struck_enemy = create_test_ship("p2_ship1", Side.P2, (10, 13), Facing.N, struck=True)
         all_ships = [firing_ship, struck_enemy]
 
         result = is_valid_target(firing_ship, struck_enemy, all_ships, Broadside.R)
@@ -278,8 +278,8 @@ class TestIsValidTarget:
 
     def test_can_target_closest_enemy(self):
         """Can target the closest enemy in arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.N)
         all_ships = [firing_ship, close_enemy]
 
         result = is_valid_target(firing_ship, close_enemy, all_ships, Broadside.R)
@@ -288,9 +288,9 @@ class TestIsValidTarget:
 
     def test_cannot_target_farther_enemy_when_closer_exists(self):
         """Cannot target farther enemy when closer enemy exists (closest-target rule)."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.E)
-        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.N)
+        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.N)
         all_ships = [firing_ship, close_enemy, far_enemy]
 
         result = is_valid_target(firing_ship, far_enemy, all_ships, Broadside.R)
@@ -299,9 +299,9 @@ class TestIsValidTarget:
 
     def test_cannot_target_enemy_outside_arc(self):
         """Cannot target enemy that's outside firing arc."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         # Enemy behind the ship (not in any broadside arc)
-        enemy_behind = create_test_ship("p2_ship1", Side.P2, (5, 10), Facing.E)
+        enemy_behind = create_test_ship("p2_ship1", Side.P2, (5, 10), Facing.N)
         all_ships = [firing_ship, enemy_behind]
 
         # Try both broadsides
@@ -318,10 +318,10 @@ class TestGetTargetingInfo:
 
     def test_provides_comprehensive_info(self):
         """Returns detailed targeting information."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
-        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 12), Facing.E)
-        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.E)
-        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
+        friendly_ship = create_test_ship("p1_ship2", Side.P1, (10, 12), Facing.N)
+        close_enemy = create_test_ship("p2_ship1", Side.P2, (10, 14), Facing.N)
+        far_enemy = create_test_ship("p2_ship2", Side.P2, (10, 18), Facing.N)
         all_ships = [firing_ship, friendly_ship, close_enemy, far_enemy]
 
         info = get_targeting_info(firing_ship, all_ships, Broadside.R)
@@ -347,7 +347,7 @@ class TestGetTargetingInfo:
 
     def test_handles_no_enemies(self):
         """Handles case with no enemies gracefully."""
-        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.E)
+        firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.NE)
         all_ships = [firing_ship]
 
         info = get_targeting_info(firing_ship, all_ships, Broadside.R)
@@ -367,9 +367,9 @@ class TestComplexTargetingScenarios:
         This validates the closest-target rule prevents shooting through
         a closer enemy to hit a farther one.
         """
-        firing_ship = create_test_ship("p1_frigate", Side.P1, (10, 10), Facing.E)
-        small_ship = create_test_ship("p2_sloop", Side.P2, (10, 14), Facing.E)
-        large_ship = create_test_ship("p2_ship_of_line", Side.P2, (10, 16), Facing.E)
+        firing_ship = create_test_ship("p1_frigate", Side.P1, (10, 10), Facing.NE)
+        small_ship = create_test_ship("p2_sloop", Side.P2, (10, 14), Facing.N)
+        large_ship = create_test_ship("p2_ship_of_line", Side.P2, (10, 16), Facing.N)
         all_ships = [firing_ship, small_ship, large_ship]
 
         # Only the closer small ship should be targetable
@@ -385,10 +385,10 @@ class TestComplexTargetingScenarios:
         firing_ship = create_test_ship("p1_ship1", Side.P1, (10, 10), Facing.N)
 
         # Create enemies at various positions
-        west_close = create_test_ship("p2_w_close", Side.P2, (8, 10), Facing.E)
-        west_far = create_test_ship("p2_w_far", Side.P2, (5, 10), Facing.E)
-        east_close = create_test_ship("p2_e_close", Side.P2, (12, 10), Facing.E)
-        east_far = create_test_ship("p2_e_far", Side.P2, (15, 10), Facing.E)
+        west_close = create_test_ship("p2_w_close", Side.P2, (8, 10), Facing.N)
+        west_far = create_test_ship("p2_w_far", Side.P2, (5, 10), Facing.N)
+        east_close = create_test_ship("p2_e_close", Side.P2, (12, 10), Facing.N)
+        east_far = create_test_ship("p2_e_far", Side.P2, (15, 10), Facing.N)
 
         all_ships = [firing_ship, west_close, west_far, east_close, east_far]
 

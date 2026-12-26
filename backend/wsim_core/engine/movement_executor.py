@@ -57,18 +57,16 @@ class MovementExecutionResult(BaseModel):
 def turn_left(facing: Facing) -> Facing:
     """Rotate facing 60 degrees counter-clockwise (left).
 
-    In hex grids, turns are 60 degrees. With 8 compass directions,
-    a full 360-degree rotation takes 6 steps (60 * 6 = 360).
+    A flat-top hex has six directions, so six turns make a full circle:
+    N -> NW -> SW -> S -> SE -> NE -> N.
     """
     rotation_map = {
         Facing.N: Facing.NW,
-        Facing.NE: Facing.N,
-        Facing.E: Facing.NE,
-        Facing.SE: Facing.E,
-        Facing.S: Facing.SE,
+        Facing.NW: Facing.SW,
         Facing.SW: Facing.S,
-        Facing.W: Facing.SW,
-        Facing.NW: Facing.W,
+        Facing.S: Facing.SE,
+        Facing.SE: Facing.NE,
+        Facing.NE: Facing.N,
     }
     return rotation_map[facing]
 
@@ -76,20 +74,49 @@ def turn_left(facing: Facing) -> Facing:
 def turn_right(facing: Facing) -> Facing:
     """Rotate facing 60 degrees clockwise (right).
 
-    In hex grids, turns are 60 degrees. With 8 compass directions,
-    a full 360-degree rotation takes 6 steps (60 * 6 = 360).
+    A flat-top hex has six directions, so six turns make a full circle:
+    N -> NE -> SE -> S -> SW -> NW -> N.
     """
     rotation_map = {
         Facing.N: Facing.NE,
-        Facing.NE: Facing.E,
-        Facing.E: Facing.SE,
+        Facing.NE: Facing.SE,
         Facing.SE: Facing.S,
         Facing.S: Facing.SW,
-        Facing.SW: Facing.W,
-        Facing.W: Facing.NW,
+        Facing.SW: Facing.NW,
         Facing.NW: Facing.N,
     }
     return rotation_map[facing]
+
+
+def opposite_facing(facing: Facing) -> Facing:
+    """Return the direction 180 degrees from facing (N/S, NE/SW, SE/NW)."""
+    opposite_map = {
+        Facing.N: Facing.S,
+        Facing.NE: Facing.SW,
+        Facing.SE: Facing.NW,
+        Facing.S: Facing.N,
+        Facing.SW: Facing.NE,
+        Facing.NW: Facing.SE,
+    }
+    return opposite_map[facing]
+
+
+# Neighbour offsets for the odd-q vertical layout (odd columns shifted down half a row)
+# Format: (col_offset, row_offset_even_col, row_offset_odd_col)
+_DIRECTION_OFFSETS: dict[Facing, tuple[int, int, int]] = {
+    Facing.N: (0, -1, -1),
+    Facing.NE: (1, -1, 0),
+    Facing.SE: (1, 0, 1),
+    Facing.S: (0, 1, 1),
+    Facing.SW: (-1, 0, 1),
+    Facing.NW: (-1, -1, 0),
+}
+
+
+def _step(col: int, row: int, direction: Facing) -> tuple[int, int]:
+    """Return the (col, row) one hex away in direction, which may be off the map."""
+    col_offset, row_offset_even, row_offset_odd = _DIRECTION_OFFSETS[direction]
+    return col + col_offset, row + (row_offset_odd if col % 2 == 1 else row_offset_even)
 
 
 def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
@@ -107,27 +134,22 @@ def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
     Returns:
         The adjacent hex coordinate in that direction
     """
-    col, row = hex_coord.col, hex_coord.row
-    is_odd_col = col % 2 == 1
+    col, row = _step(hex_coord.col, hex_coord.row, direction)
+    return HexCoord(col=col, row=row)
 
-    # Direction offsets for odd-q vertical layout
-    # Format: (col_offset, row_offset_even_col, row_offset_odd_col)
-    direction_offsets = {
-        Facing.N: (0, -1, -1),
-        Facing.NE: (1, -1, 0),
-        Facing.SE: (1, 0, 1),
-        Facing.S: (0, 1, 1),
-        Facing.SW: (-1, 0, 1),
-        Facing.NW: (-1, -1, 0),
-        # Cardinal directions map to their closest hex neighbor
-        Facing.E: (1, 0, 0),  # Directly east
-        Facing.W: (-1, 0, 0),  # Directly west
-    }
 
-    col_offset, row_offset_even, row_offset_odd = direction_offsets[direction]
-    row_offset = row_offset_odd if is_odd_col else row_offset_even
+def get_adjacent_hex_on_map(
+    hex_coord: HexCoord, direction: Facing, map_width: int, map_height: int
+) -> HexCoord | None:
+    """Return the adjacent hex in direction, or None if it lies off the map.
 
-    return HexCoord(col=col + col_offset, row=row + row_offset)
+    The bounds are checked before the HexCoord is built, because a HexCoord
+    cannot hold a negative coordinate.
+    """
+    col, row = _step(hex_coord.col, hex_coord.row, direction)
+    if not (0 <= col < map_width and 0 <= row < map_height):
+        return None
+    return get_adjacent_hex(hex_coord, direction)
 
 
 def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
@@ -142,34 +164,26 @@ def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
     Returns:
         Stern hex coordinate
     """
-    # Get the opposite direction (180 degrees)
-    opposite_facing_map = {
-        Facing.N: Facing.S,
-        Facing.NE: Facing.SW,
-        Facing.E: Facing.W,
-        Facing.SE: Facing.NW,
-        Facing.S: Facing.N,
-        Facing.SW: Facing.NE,
-        Facing.W: Facing.E,
-        Facing.NW: Facing.SE,
-    }
-
-    opposite_direction = opposite_facing_map[facing]
-    return get_adjacent_hex(bow, opposite_direction)
+    return get_adjacent_hex(bow, opposite_facing(facing))
 
 
-def execute_ship_turn(ship: Ship, turn_direction: MovementActionType) -> Ship:
+def execute_ship_turn(
+    ship: Ship, turn_direction: MovementActionType, map_width: int, map_height: int
+) -> Ship:
     """Execute a turn action for a ship.
 
     Args:
         ship: The ship to turn
         turn_direction: TURN_LEFT or TURN_RIGHT
+        map_width: Map width for bounds checking
+        map_height: Map height for bounds checking
 
     Returns:
-        Updated ship with new facing (position unchanged)
+        Updated ship with new facing (bow unchanged)
 
     Raises:
-        MovementExecutionError: If turn_direction is invalid
+        MovementExecutionError: If turn_direction is invalid or the new stern
+            would be off the map
     """
     if turn_direction == MovementActionType.TURN_LEFT:
         new_facing = turn_left(ship.facing)
@@ -180,8 +194,16 @@ def execute_ship_turn(ship: Ship, turn_direction: MovementActionType) -> Ship:
             f"Invalid turn direction: {turn_direction}. Must be TURN_LEFT or TURN_RIGHT"
         )
 
-    # Update ship facing and recalculate stern position
-    new_stern = calculate_stern_from_bow(ship.bow_hex, new_facing)
+    # The stern swings to the hex behind the bow; check it is on the map before building it
+    new_stern = get_adjacent_hex_on_map(
+        ship.bow_hex, opposite_facing(new_facing), map_width, map_height
+    )
+    if new_stern is None:
+        raise MovementExecutionError(
+            f"Ship {ship.id} turn would go out of bounds: "
+            f"turning to {new_facing.value} at ({ship.bow_hex.col}, {ship.bow_hex.row}) "
+            f"puts the stern off the map, map size ({map_width}, {map_height})"
+        )
 
     return ship.model_copy(update={"facing": new_facing, "stern_hex": new_stern})
 
@@ -206,46 +228,17 @@ def execute_ship_forward_movement(
     if distance <= 0:
         return ship
 
-    # Calculate new bow position step by step, checking bounds at each step
-    new_bow_col = ship.bow_hex.col
-    new_bow_row = ship.bow_hex.row
-
+    # Move the bow one hex at a time, checking bounds before each step
+    new_bow = ship.bow_hex
     for _ in range(distance):
-        # Calculate next position
-        is_odd_col = new_bow_col % 2 == 1
-
-        direction_offsets = {
-            Facing.N: (0, -1, -1),
-            Facing.NE: (1, -1, 0),
-            Facing.SE: (1, 0, 1),
-            Facing.S: (0, 1, 1),
-            Facing.SW: (-1, 0, 1),
-            Facing.NW: (-1, -1, 0),
-            Facing.E: (1, 0, 0),
-            Facing.W: (-1, 0, 0),
-        }
-
-        col_offset, row_offset_even, row_offset_odd = direction_offsets[ship.facing]
-        row_offset = row_offset_odd if is_odd_col else row_offset_even
-
-        new_bow_col += col_offset
-        new_bow_row += row_offset
-
-        # Check bounds before continuing
-        if (
-            new_bow_col < 0
-            or new_bow_col >= map_width
-            or new_bow_row < 0
-            or new_bow_row >= map_height
-        ):
+        next_bow = get_adjacent_hex_on_map(new_bow, ship.facing, map_width, map_height)
+        if next_bow is None:
             raise MovementExecutionError(
                 f"Ship {ship.id} movement would go out of bounds: "
-                f"attempted position ({new_bow_col}, {new_bow_row}), "
+                f"step {ship.facing.value} from ({new_bow.col}, {new_bow.row}), "
                 f"map size ({map_width}, {map_height})"
             )
-
-    # Create new bow position (validated to be in bounds)
-    new_bow = HexCoord(col=new_bow_col, row=new_bow_row)
+        new_bow = next_bow
 
     # Calculate new stern position
     new_stern = calculate_stern_from_bow(new_bow, ship.facing)
@@ -315,7 +308,9 @@ def execute_simultaneous_movement(
                 MovementActionType.TURN_RIGHT,
             ):
                 # Execute turn
-                updated_ships[ship_id] = execute_ship_turn(ship, action.action_type)
+                updated_ships[ship_id] = execute_ship_turn(
+                    ship, action.action_type, map_width, map_height
+                )
                 state.advance_action()
                 total_actions += 1
 

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.serialization.scenario_loader import (
@@ -15,6 +16,8 @@ from wsim_core.serialization.scenario_loader import (
     load_scenario_from_dict,
     load_scenario_from_file,
 )
+
+SCENARIOS_DIR = Path(__file__).parent.parent.parent / "scenarios"
 
 
 def test_load_valid_scenario_from_dict():
@@ -120,6 +123,62 @@ def test_load_scenario_invalid_wind_direction():
 
     with pytest.raises(ScenarioLoadError, match="validation failed"):
         load_scenario_from_dict(data)
+
+
+@pytest.mark.parametrize("bad_facing", ["E", "W"])
+def test_load_scenario_rejects_eight_way_facing(bad_facing):
+    """A ship facing E or W is rejected with an error naming the field and value."""
+    data = {
+        "id": "test_scenario",
+        "name": "Test Scenario",
+        "description": "A test scenario",
+        "map": {"width": 10, "height": 10},
+        "wind": {"direction": "N"},
+        "victory": {"type": "first_struck"},
+        "ships": [
+            {
+                "id": "ship1",
+                "side": "P1",
+                "name": "Test Ship",
+                "battle_sail_speed": 3,
+                "start": {"bow": [5, 5], "facing": bad_facing},
+                "guns": {"L": 10, "R": 10},
+                "hull": 12,
+                "rigging": 10,
+                "crew": 10,
+                "marines": 2,
+                "initial_load": {"L": "R", "R": "R"},
+            }
+        ],
+    }
+
+    with pytest.raises(ScenarioLoadError) as exc_info:
+        load_scenario_from_dict(data)
+
+    message = str(exc_info.value)
+    assert "ships.0.start.facing" in message
+    assert f"'{bad_facing}'" in message
+
+
+@pytest.mark.parametrize("bad_wind", ["E", "W"])
+def test_load_scenario_rejects_eight_way_wind(bad_wind):
+    """A wind from E or W is rejected with an error naming the field and value."""
+    data = {
+        "id": "test_scenario",
+        "name": "Test Scenario",
+        "description": "A test scenario",
+        "map": {"width": 10, "height": 10},
+        "wind": {"direction": bad_wind},
+        "victory": {"type": "first_struck"},
+        "ships": [],
+    }
+
+    with pytest.raises(ScenarioLoadError) as exc_info:
+        load_scenario_from_dict(data)
+
+    message = str(exc_info.value)
+    assert "wind.direction" in message
+    assert f"'{bad_wind}'" in message
 
 
 def test_load_scenario_duplicate_ship_ids():
@@ -294,7 +353,7 @@ def test_initialize_game_from_scenario():
                 "side": "P1",
                 "name": "Test Ship 1",
                 "battle_sail_speed": 3,
-                "start": {"bow": [5, 5], "facing": "E"},
+                "start": {"bow": [5, 5], "facing": "SE"},
                 "guns": {"L": 10, "R": 10},
                 "carronades": {"L": 2, "R": 2},
                 "hull": 12,
@@ -308,7 +367,7 @@ def test_initialize_game_from_scenario():
                 "side": "P2",
                 "name": "Test Ship 2",
                 "battle_sail_speed": 4,
-                "start": {"bow": [8, 8], "facing": "W"},
+                "start": {"bow": [8, 8], "facing": "NW"},
                 "guns": {"L": 8, "R": 8},
                 "hull": 10,
                 "rigging": 8,
@@ -338,8 +397,8 @@ def test_initialize_game_from_scenario():
     assert ship1.name == "Test Ship 1"
     assert ship1.side == Side.P1
     assert ship1.bow_hex == HexCoord(col=5, row=5)
-    assert ship1.stern_hex == HexCoord(col=4, row=5)  # W from bow when facing E
-    assert ship1.facing == Facing.E
+    assert ship1.stern_hex == HexCoord(col=4, row=5)  # NW from bow when facing SE
+    assert ship1.facing == Facing.SE
     assert ship1.battle_sail_speed == 3
     assert ship1.guns_L == 10
     assert ship1.guns_R == 10
@@ -360,8 +419,8 @@ def test_initialize_game_from_scenario():
     assert ship2.id == "ship2"
     assert ship2.side == Side.P2
     assert ship2.bow_hex == HexCoord(col=8, row=8)
-    assert ship2.stern_hex == HexCoord(col=9, row=8)  # E from bow when facing W
-    assert ship2.facing == Facing.W
+    assert ship2.stern_hex == HexCoord(col=9, row=8)  # SE from bow when facing NW
+    assert ship2.facing == Facing.NW
 
 
 def test_stern_calculation_all_directions():
@@ -387,23 +446,21 @@ def test_stern_calculation_all_directions():
                 "marines": 2,
                 "initial_load": {"L": "R", "R": "R"},
             }
-            for facing in ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+            for facing in ["N", "NE", "SE", "S", "SW", "NW"]
         ],
     }
 
     scenario = load_scenario_from_dict(data)
     game = initialize_game_from_scenario(scenario, "game123")
 
-    # Expected stern positions relative to bow at (10, 10)
+    # Expected stern positions relative to bow at (10, 10), an even column (odd-q)
     expected_sterns = {
         "N": (10, 11),  # South
-        "NE": (9, 11),  # Southwest
-        "E": (9, 10),  # West
+        "NE": (9, 10),  # Southwest
         "SE": (9, 9),  # Northwest
         "S": (10, 9),  # North
         "SW": (11, 9),  # Northeast
-        "W": (11, 10),  # East
-        "NW": (11, 11),  # Southeast
+        "NW": (11, 10),  # Southeast
     }
 
     for facing, (expected_col, expected_row) in expected_sterns.items():
@@ -576,3 +633,16 @@ def test_load_scenario_from_file_with_value_error_out_of_bounds():
             load_scenario_from_file(temp_file)
     finally:
         Path(temp_file).unlink()
+
+
+@pytest.mark.parametrize(
+    "scenario_path", sorted(SCENARIOS_DIR.glob("*.json")), ids=lambda p: p.name
+)
+def test_every_starting_stern_is_on_the_ship_axis(scenario_path):
+    """Every ship in every scenario starts with its stern directly behind its bow."""
+    scenario = load_scenario_from_file(scenario_path)
+    game = initialize_game_from_scenario(scenario, "stern-check")
+
+    assert game.ships
+    for ship in game.ships.values():
+        assert ship.stern_hex == calculate_stern_from_bow(ship.bow_hex, ship.facing), ship.id

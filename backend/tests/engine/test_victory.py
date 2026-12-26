@@ -66,7 +66,7 @@ def base_game():
         phase=GamePhase.PLANNING,
         map_width=25,
         map_height=20,
-        wind_direction=WindDirection.W,
+        wind_direction=WindDirection.SW,
         ships={"ship1": ship1, "ship2": ship2},
         turn_limit=20,
         victory_condition="first_struck",

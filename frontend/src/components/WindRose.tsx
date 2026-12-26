@@ -1,23 +1,20 @@
 // WindRose SVG component with directional pointer
 
+import type { WindDirection } from '../types/game';
+import { FACINGS, FACING_SCREEN_ANGLES } from '../types/facing';
+
 interface WindRoseProps {
-  direction: string; // "N", "NE", "E", "SE", "S", "SW", "W", "NW"
+  direction: WindDirection;
   size?: number;
 }
 
-const DIRECTION_ANGLES: Record<string, number> = {
-  N: 0,
-  NE: 45,
-  E: 90,
-  SE: 135,
-  S: 180,
-  SW: 225,
-  W: 270,
-  NW: 315,
-};
+// Compass angle (N = 0, clockwise) of a hex direction: its screen angle turned so N points up
+function compassAngle(direction: WindDirection): number {
+  return FACING_SCREEN_ANGLES[direction] + 90;
+}
 
 export function WindRose({ direction, size = 60 }: WindRoseProps) {
-  const angle = DIRECTION_ANGLES[direction] || 0;
+  const angle = compassAngle(direction);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
@@ -53,10 +50,10 @@ export function WindRose({ direction, size = 60 }: WindRoseProps) {
         opacity="0.5"
       />
 
-      {/* Cardinal directions background */}
-      {[0, 90, 180, 270].map((deg, i) => (
+      {/* Six hex directions background */}
+      {FACINGS.map((d) => (
         <line
-          key={`cardinal-${i}`}
+          key={`direction-${d}`}
           x1="50"
           y1="50"
           x2="50"
@@ -64,22 +61,7 @@ export function WindRose({ direction, size = 60 }: WindRoseProps) {
           stroke="#8b7355"
           strokeWidth="2"
           opacity="0.3"
-          transform={`rotate(${deg} 50 50)`}
-        />
-      ))}
-
-      {/* Intercardinal directions background */}
-      {[45, 135, 225, 315].map((deg, i) => (
-        <line
-          key={`intercardinal-${i}`}
-          x1="50"
-          y1="50"
-          x2="50"
-          y2="15"
-          stroke="#8b7355"
-          strokeWidth="1"
-          opacity="0.3"
-          transform={`rotate(${deg} 50 50)`}
+          transform={`rotate(${compassAngle(d)} 50 50)`}
         />
       ))}
 

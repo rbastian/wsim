@@ -91,16 +91,22 @@ class TestBroadsideArcHexes:
         # Left broadside should fire to the west (port)
         left_arc = get_broadside_arc_hexes(ship, Broadside.L, max_range=3)
 
-        # Should include hexes to the west
-        assert HexCoord(col=9, row=10) in left_arc  # West
-        assert HexCoord(col=8, row=10) in left_arc  # Further west
+        # Should include hexes to the west, along the NW and SW hex lines
+        assert HexCoord(col=9, row=9) in left_arc  # NW
+        assert HexCoord(col=8, row=9) in left_arc  # Further NW
+        assert HexCoord(col=9, row=10) in left_arc  # SW
+        assert HexCoord(col=8, row=11) in left_arc  # Further SW
+        assert HexCoord(col=8, row=10) in left_arc  # Directly abeam, west
 
         # Right broadside should fire to the east (starboard)
         right_arc = get_broadside_arc_hexes(ship, Broadside.R, max_range=3)
 
-        # Should include hexes to the east
-        assert HexCoord(col=11, row=10) in right_arc  # East
-        assert HexCoord(col=12, row=10) in right_arc  # Further east
+        # Should include hexes to the east, along the NE and SE hex lines
+        assert HexCoord(col=11, row=9) in right_arc  # NE
+        assert HexCoord(col=12, row=9) in right_arc  # Further NE
+        assert HexCoord(col=11, row=10) in right_arc  # SE
+        assert HexCoord(col=12, row=11) in right_arc  # Further SE
+        assert HexCoord(col=12, row=10) in right_arc  # Directly abeam, east
 
     def test_arc_respects_max_range(self) -> None:
         """Arc should only extend to max_range."""
@@ -116,7 +122,7 @@ class TestBroadsideArcHexes:
 
     def test_arc_left_vs_right_different(self) -> None:
         """Left and right arcs should be different and not overlap (mostly)."""
-        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.E)
+        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.SE)
 
         left_arc = get_broadside_arc_hexes(ship, Broadside.L, max_range=3)
         right_arc = get_broadside_arc_hexes(ship, Broadside.R, max_range=3)
@@ -145,17 +151,17 @@ class TestBroadsideArcHexes:
         # Should include hexes to the east
         assert any(h.col > ship.bow_hex.col for h in arc)
 
-    def test_arc_facing_east_left_fires_north(self) -> None:
-        """Ship facing east should have left broadside firing north."""
-        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.E)
+    def test_arc_facing_southeast_left_fires_north(self) -> None:
+        """Ship facing southeast should have left broadside firing north."""
+        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.SE)
         arc = get_broadside_arc_hexes(ship, Broadside.L, max_range=5)
 
         # Should include hexes to the north
         assert any(h.row < ship.bow_hex.row for h in arc)
 
-    def test_arc_facing_east_right_fires_south(self) -> None:
-        """Ship facing east should have right broadside firing south."""
-        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.E)
+    def test_arc_facing_southeast_right_fires_south(self) -> None:
+        """Ship facing southeast should have right broadside firing south."""
+        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.SE)
         arc = get_broadside_arc_hexes(ship, Broadside.R, max_range=5)
 
         # Should include hexes to the south
@@ -163,18 +169,7 @@ class TestBroadsideArcHexes:
 
     def test_arc_all_facings_produce_arcs(self) -> None:
         """All facings should produce valid arcs for both broadsides."""
-        all_facings = [
-            Facing.N,
-            Facing.NE,
-            Facing.E,
-            Facing.SE,
-            Facing.S,
-            Facing.SW,
-            Facing.W,
-            Facing.NW,
-        ]
-
-        for facing in all_facings:
+        for facing in Facing:
             ship = create_test_ship(bow_col=10, bow_row=10, facing=facing)
 
             left_arc = get_broadside_arc_hexes(ship, Broadside.L, max_range=3)
@@ -190,9 +185,11 @@ class TestIsHexInBroadsideArc:
     def test_hex_in_arc_returns_true(self) -> None:
         """Hex clearly in arc should return True."""
         ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.N)
-        target = HexCoord(col=8, row=10)  # West of ship
+        target = HexCoord(col=8, row=11)  # Two hexes SW of ship
 
         assert is_hex_in_broadside_arc(ship, target, Broadside.L, max_range=5)
+        assert is_hex_in_broadside_arc(ship, HexCoord(col=8, row=10), Broadside.L, max_range=5)
+        assert is_hex_in_broadside_arc(ship, HexCoord(col=12, row=10), Broadside.R, max_range=5)
 
     def test_hex_out_of_arc_returns_false(self) -> None:
         """Hex clearly not in arc should return False."""
@@ -233,8 +230,8 @@ class TestIsHexInBroadsideArc:
 
     def test_arc_check_various_facings(self) -> None:
         """Arc check should work correctly for various ship facings."""
-        # Ship facing east
-        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.E)
+        # Ship facing southeast
+        ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.SE)
 
         # North should be in left arc
         target_north = HexCoord(col=10, row=7)
@@ -244,15 +241,16 @@ class TestIsHexInBroadsideArc:
         target_south = HexCoord(col=10, row=13)
         assert is_hex_in_broadside_arc(ship, target_south, Broadside.R, max_range=5)
 
-        # Directly ahead (east) should not be in either broadside
-        target_ahead = HexCoord(col=15, row=10)
+        # Directly ahead (southeast) should not be in either broadside
+        target_ahead = HexCoord(col=15, row=12)
         assert not is_hex_in_broadside_arc(ship, target_ahead, Broadside.L, max_range=10)
         assert not is_hex_in_broadside_arc(ship, target_ahead, Broadside.R, max_range=10)
 
     def test_arc_check_with_default_range(self) -> None:
         """Arc check should work with default max_range."""
         ship = create_test_ship(bow_col=10, bow_row=10, facing=Facing.N)
-        target = HexCoord(col=5, row=10)  # 5 hexes west
+        target = HexCoord(col=5, row=12)  # 5 hexes SW
 
         # Should work with default range (10)
         assert is_hex_in_broadside_arc(ship, target, Broadside.L)  # Use default max_range
+        assert is_hex_in_broadside_arc(ship, HexCoord(col=5, row=10), Broadside.L)  # 5 west

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from ..engine.movement_executor import calculate_stern_from_bow
 from ..models.game import Game
 from ..models.hex import HexCoord
 from ..models.scenario import Scenario
@@ -104,7 +105,7 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
         bow_hex = HexCoord(col=bow_col, row=bow_row)
 
         # Calculate stern hex (1 hex behind bow based on facing)
-        stern_hex = _calculate_stern_hex(bow_hex, scenario_ship.start.facing)
+        stern_hex = calculate_stern_from_bow(bow_hex, scenario_ship.start.facing)
 
         ships[scenario_ship.id] = Ship(
             id=scenario_ship.id,
@@ -140,33 +141,3 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
         turn_limit=scenario.turn_limit,
         victory_condition=scenario.victory.type,
     )
-
-
-def _calculate_stern_hex(bow_hex: HexCoord, facing: str) -> HexCoord:
-    """Calculate stern hex position based on bow hex and facing.
-
-    The stern is 1 hex behind the bow in the opposite direction of facing.
-
-    Args:
-        bow_hex: The bow hex position
-        facing: The ship's facing direction
-
-    Returns:
-        The stern hex position
-    """
-    # Offset map for hex directions (assuming offset coordinates)
-    # In a hex grid, each direction has a different offset
-    # We'll use the opposite direction from facing
-    offsets = {
-        "N": (0, 1),  # Stern is to the South
-        "NE": (-1, 1),  # Stern is to the Southwest
-        "E": (-1, 0),  # Stern is to the West
-        "SE": (-1, -1),  # Stern is to the Northwest
-        "S": (0, -1),  # Stern is to the North
-        "SW": (1, -1),  # Stern is to the Northeast
-        "W": (1, 0),  # Stern is to the East
-        "NW": (1, 1),  # Stern is to the Southeast
-    }
-
-    offset = offsets[facing]
-    return HexCoord(col=bow_hex.col + offset[0], row=bow_hex.row + offset[1])

@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 
 from wsim_api.main import app
 from wsim_api.store import get_game_store
-from wsim_core.models.common import GamePhase
+from wsim_core.models.common import Facing, GamePhase
+from wsim_core.models.hex import HexCoord
 
 client = TestClient(app)
 
@@ -425,6 +426,30 @@ class TestResolveMovement:
         response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
         assert response.status_code == 400
         assert "invalid movement" in response.json()["detail"].lower()
+
+    def test_resolve_movement_turn_off_map_edge_is_client_error(self) -> None:
+        """A turn that would put the stern off the map is a 400, not a 500."""
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+
+        # Put P1 on the right edge of the 25x20 map, facing N
+        game = get_game_store().get_game(game_id)
+        assert game is not None
+        ship = game.ships["p1_frigate_1"]
+        ship.bow_hex = HexCoord(col=24, row=10)
+        ship.stern_hex = HexCoord(col=24, row=11)
+        ship.facing = Facing.N
+
+        for side, ship_id, movement in (("P1", "p1_frigate_1", "L"), ("P2", "p2_frigate_1", "0")):
+            response = client.post(
+                f"/games/{game_id}/turns/1/orders",
+                json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": movement}]},
+            )
+            assert response.status_code == 200
+
+        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
+        assert response.status_code == 400
+        assert "out of bounds" in response.json()["detail"].lower()
 
 
 class TestFireBroadside:

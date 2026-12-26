@@ -22,26 +22,22 @@ def test_facing_enum() -> None:
     """Test Facing enum values."""
     assert Facing.N == "N"
     assert Facing.NE == "NE"
-    assert Facing.E == "E"
     assert Facing.SE == "SE"
     assert Facing.S == "S"
     assert Facing.SW == "SW"
-    assert Facing.W == "W"
     assert Facing.NW == "NW"
-    assert len(list(Facing)) == 8
+    assert len(list(Facing)) == 6
 
 
 def test_wind_direction_enum() -> None:
     """Test WindDirection enum values."""
     assert WindDirection.N == "N"
     assert WindDirection.NE == "NE"
-    assert WindDirection.E == "E"
     assert WindDirection.SE == "SE"
     assert WindDirection.S == "S"
     assert WindDirection.SW == "SW"
-    assert WindDirection.W == "W"
     assert WindDirection.NW == "NW"
-    assert len(list(WindDirection)) == 8
+    assert len(list(WindDirection)) == 6
 
 
 def test_load_state_enum() -> None:

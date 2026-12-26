@@ -16,7 +16,7 @@ def test_ship_creation_minimal() -> None:
         side=Side.P1,
         bow_hex=HexCoord(col=5, row=10),
         stern_hex=HexCoord(col=4, row=10),
-        facing=Facing.E,
+        facing=Facing.SE,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,
@@ -33,7 +33,7 @@ def test_ship_creation_minimal() -> None:
     assert ship.side == Side.P1
     assert ship.bow_hex == HexCoord(col=5, row=10)
     assert ship.stern_hex == HexCoord(col=4, row=10)
-    assert ship.facing == Facing.E
+    assert ship.facing == Facing.SE
     assert ship.battle_sail_speed == 4
     assert ship.guns_L == 10
     assert ship.guns_R == 10
@@ -58,7 +58,7 @@ def test_ship_with_carronades() -> None:
         side=Side.P2,
         bow_hex=HexCoord(col=10, row=5),
         stern_hex=HexCoord(col=9, row=5),
-        facing=Facing.W,
+        facing=Facing.NW,
         battle_sail_speed=3,
         guns_L=8,
         guns_R=8,
@@ -84,7 +84,7 @@ def test_ship_validation_negative_stats() -> None:
         "side": Side.P1,
         "bow_hex": HexCoord(col=5, row=10),
         "stern_hex": HexCoord(col=4, row=10),
-        "facing": Facing.E,
+        "facing": Facing.SE,
         "battle_sail_speed": 4,
         "guns_L": 10,
         "guns_R": 10,
@@ -122,7 +122,7 @@ def test_ship_validation_battle_sail_speed() -> None:
             side=Side.P1,
             bow_hex=HexCoord(col=5, row=10),
             stern_hex=HexCoord(col=4, row=10),
-            facing=Facing.E,
+            facing=Facing.SE,
             battle_sail_speed=0,  # Invalid
             guns_L=10,
             guns_R=10,
@@ -143,7 +143,7 @@ def test_ship_status_flags() -> None:
         side=Side.P1,
         bow_hex=HexCoord(col=5, row=10),
         stern_hex=HexCoord(col=4, row=10),
-        facing=Facing.E,
+        facing=Facing.SE,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,
@@ -169,7 +169,7 @@ def test_ship_drift_tracking() -> None:
         side=Side.P1,
         bow_hex=HexCoord(col=5, row=10),
         stern_hex=HexCoord(col=4, row=10),
-        facing=Facing.E,
+        facing=Facing.SE,
         battle_sail_speed=4,
         guns_L=10,
         guns_R=10,

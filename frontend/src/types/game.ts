@@ -3,9 +3,10 @@
 
 export type Side = "P1" | "P2";
 
-export type Facing = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+// The six directions of a flat-top hex
+export type Facing = "N" | "NE" | "SE" | "S" | "SW" | "NW";
 
-export type WindDirection = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+export type WindDirection = "N" | "NE" | "SE" | "S" | "SW" | "NW";
 
 export type LoadState = "E" | "R"; // E = Empty, R = Roundshot
 
