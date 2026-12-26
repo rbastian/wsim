@@ -46,8 +46,8 @@ def _in_broadside_arc(
     broadside: Broadside,
     hex_coord: HexCoord,
     max_range: int,
-    map_width: int | None = None,
-    map_height: int | None = None,
+    map_width: int | None,
+    map_height: int | None,
 ) -> bool:
     """Decide whether a hex is in the arc of a ship with the given bow and stern."""
     if hex_coord in (bow, stern):
