@@ -15,7 +15,10 @@ from wsim_core.engine.combat import (
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
-from wsim_core.engine.movement_executor import execute_simultaneous_movement
+from wsim_core.engine.movement_executor import (
+    MovementExecutionError,
+    execute_simultaneous_movement,
+)
 from wsim_core.engine.movement_parser import (
     MovementParseError,
     parse_movement,
@@ -438,6 +441,11 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             map_width=game.map_width,
             map_height=game.map_height,
         )
+    except MovementExecutionError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid movement: {e}",
+        ) from e
     except Exception as e:
         raise HTTPException(
             status_code=500,
