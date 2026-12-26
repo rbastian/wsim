@@ -395,6 +395,94 @@ describe("GamePage ship selection", () => {
     expect(container.querySelectorAll('polygon[stroke="#a74a4a"]')).toHaveLength(0);
     expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
   });
+
+  it("keeps the broadside arc when the selected ship is clicked again", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getBroadsideArc.mockResolvedValue({
+      arc_hexes: [[5, 3]],
+      ships_in_arc: ["p2_frigate"],
+      valid_targets: ["p2_frigate"],
+      closest_distance: 2,
+    });
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat" }));
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    expect(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ })).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("radio", { name: /^Port broadside/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(within(panel).getByRole("button", { name: /^Target FS Vengeur/ })).toBeInTheDocument();
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]').length).toBeGreaterThan(0);
+  });
+
+  it("keeps the next ship's broadside arc when a late fire succeeds", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const before = makeGame({ phase: "combat" });
+    const after: Game = {
+      ...before,
+      ships: {
+        ...before.ships,
+        p1_frigate: { ...before.ships.p1_frigate, load_L: "E" },
+      },
+    };
+    let resolveVengeurArc: () => void = () => {};
+    mockedApi.getBroadsideArc.mockImplementation((_gameId, shipId) =>
+      shipId === "p1_frigate"
+        ? Promise.resolve({
+            arc_hexes: [[5, 3]],
+            ships_in_arc: ["p2_frigate"],
+            valid_targets: ["p2_frigate"],
+            closest_distance: 2,
+          })
+        : new Promise((resolve) => {
+            resolveVengeurArc = () =>
+              resolve({
+                arc_hexes: [[3, 3]],
+                ships_in_arc: ["p1_frigate"],
+                valid_targets: ["p1_frigate"],
+                closest_distance: 2,
+              });
+          })
+    );
+    let resolveFire: () => void = () => {};
+    mockedApi.fireBroadside.mockImplementation(
+      () => new Promise((resolve) => (resolveFire = () => resolve({ state: after, events: [] })))
+    );
+    mockedApi.getGame.mockResolvedValue(before);
+    renderGamePage();
+
+    // HMS Swift fires, and the answer is held back
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
+
+    // FS Vengeur picks a broadside while its arc request is still pending
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+
+    await act(async () => resolveFire());
+    await act(async () => resolveVengeurArc());
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(panel).getByRole("radio", { name: /^Port broadside/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(within(panel).getByRole("button", { name: /^Target HMS Swift/ })).toBeInTheDocument();
+  });
 });
 
 describe("GamePage readiness indicators", () => {

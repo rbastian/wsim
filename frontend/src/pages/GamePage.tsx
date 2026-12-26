@@ -167,10 +167,10 @@ export function GamePage() {
     // A click on another ship first closes the open panel; keep that close from clearing the new selection
     clearTimeout(panelCloseTimeoutRef.current ?? undefined);
     panelCloseTimeoutRef.current = null;
+    // Clear arc data when selecting a new ship; the same ship keeps its broadside and arc
+    if (shipId !== selectedShipId) resetArc();
     setSelectedShipId(shipId);
     setIsPanelOpen(true);
-    // Clear arc data when selecting a new ship
-    resetArc();
 
     // Announce ship selection to screen readers
     if (game) {
