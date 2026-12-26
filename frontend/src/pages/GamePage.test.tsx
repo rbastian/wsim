@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "../api/client";
 import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
@@ -50,11 +50,13 @@ function shipPanel() {
   return document.getElementById("ship-actions") as HTMLElement;
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 describe("GamePage event log", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("shows the log outside the ship action panel, newest first", async () => {
@@ -199,7 +201,8 @@ describe("GamePage event log", () => {
   });
 
   it("keeps the selected ship's panel open when the log is clicked", async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockedApi.getGame.mockResolvedValue(makeGame({ event_log: twoTurnLog() }));
     renderGamePage();
 
@@ -208,11 +211,11 @@ describe("GamePage event log", () => {
     expect(shipPanel()).toHaveClass("open");
 
     // The panel starts listening for outside clicks 100ms after it opens
-    await wait(150);
+    act(() => vi.advanceTimersByTime(150));
     await user.click(within(log).getByRole("button", { name: /collapse event log/i }));
 
     // A dismissal would clear the selection 300ms later and unmount the panel
-    await wait(400);
+    act(() => vi.advanceTimersByTime(400));
     expect(shipPanel()).toHaveClass("open");
   });
 });
