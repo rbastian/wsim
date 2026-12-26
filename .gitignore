@@ -208,3 +208,7 @@ __marimo__/
 
 # Beads / Dolt workspace lock files
 *.gate.lock*
+
+# Installed loop harness; only project.md is shared
+.loop/*
+!.loop/project.md

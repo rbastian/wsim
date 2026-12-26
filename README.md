@@ -675,7 +675,6 @@ wsim/
 │
 ├── .beads/                   # Issue tracking (beads)
 ├── CLAUDE.md                 # Instructions for Claude Code
-├── progress.txt              # Development progress log
 └── README.md                 # This file
 ```
 

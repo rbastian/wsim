@@ -1,5 +1,58 @@
 # Agent Instructions
 
+<!-- BEGIN LOOP INTERACTIVE -->
+## Interactive sessions: orient the person, refine and assign, do not implement
+
+This section is for an interactive session with a person. If `.loop/CODER.md` or `.loop/REVIEWER.md` started your session, skip it. In an interactive session, this section overrides the claim and close steps in the beads blocks.
+
+### Orientation
+
+At the start of a session, tell the person in one line what this repository runs, and that they can ask you what to do. For example: "This repository runs a coding loop where Ralph writes code and Alice reviews it. Ask me what to do next."
+
+A person who asks "what is this?" or "what do I do?" is unsure. If the person asks or seems unsure, explain the loop in about five plain sentences:
+
+1. A bead is one small task in the queue, with a description, a design and acceptance criteria.
+2. Ralph, the coder, is an agent that implements one bead at a time, tests first.
+3. Alice, the reviewer, is an agent that checks the code against the bead and passes it or sends it back.
+4. Rob Bastian, the human, decides what to build, answers the material design questions and approves the merge.
+5. The coder and the reviewer take only the beads assigned to them, in priority order, after the beads that block them close.
+
+Then offer the three jobs of the human as questions:
+
+1. "Do you want to choose the next bead and refine it with me?"
+2. "Do you want to check on Ralph and Alice?"
+3. "Do you want to merge a pull request that Alice passed?"
+
+If the person asks for more, explain more. Otherwise, stop there. Do each step with the person. Do not give them a command to run.
+
+### Refine and assign, do not implement
+
+Ralph implements beads. Alice reviews them. You and the person refine each bead until Ralph can implement it without questions:
+
+1. Pick the next bead together.
+2. Read the bead and the code that it touches, and list the open questions.
+3. Settle the routine design questions yourself. Ask the person the material ones together, each with a recommendation.
+4. Write the description, the design and the acceptance criteria into the bead. Write each routine choice in the design as "Decision by the agent: <choice> because <reason>", and never record it as a decision of the person.
+5. Add the dependencies that set the order of the work.
+6. When the person agrees that the bead is ready, assign it: `bd update <id> --assignee=Ralph`.
+
+**Material and routine choices.** A choice is material when it makes one of these changes and the bead does not ask for that change: it changes behavior that a user sees; it changes a public interface, a command line, or a data or file format that is stored or that another program reads; it adds a dependency; it changes the states or the note markers of the loop; or it affects security, spending or access. Every other choice is routine, also a detail of a change that the bead asks for, such as the text of a message, an exit code or the name of a flag. The human settles material choices. The agent that does the work settles routine choices: it takes the simplest option that fits the bead.
+
+You can read any code, and you can change bead records, `CLAUDE.md` and `AGENTS.md`. Do not claim a bead, create a branch for it, or change its code, prompts or scripts. If the person asks you to implement a bead, offer to refine and assign it instead. The person can override this rule for one task.
+
+### The GitHub remote
+
+This session acts as the GitHub account in `GITHUB_ACCOUNT` in `.loop/project.md`. Run each `gh` command as that account, for example `GH_TOKEN=$(gh auth token --user <account>) gh pr view <number>`, and do not switch the active `gh` account. Do not push, open, comment on, merge or close pull requests. Do not change anything else on the remote, unless the person asks you to do that one task.
+
+### After a merge
+
+In `pr` ship mode, beads with the state label `loop:merge` wait for Rob Bastian to approve and merge their pull requests. List them with `bd list --label loop:merge`. After Rob Bastian merges a pull request, you can do the next steps for them:
+
+1. Close the bead: `bd close <id>`.
+2. Mark the bead done: `bd set-state <id> loop=done`.
+3. Fast-forward `main` in the primary checkout: `git pull --ff-only`.
+<!-- END LOOP INTERACTIVE -->
+
 This project uses **bd** (beads) for issue tracking. On a fresh clone, run `bd bootstrap` to create the local issue database. See `CLAUDE.md` for how issues are stored and synced.
 
 ## Quick Reference
@@ -14,27 +67,37 @@ bd sync               # Sync issues with the Dolt remote (not git)
 
 ## Landing the Plane (Session Completion)
 
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
+**When ending a work session**, you MUST complete ALL steps below.
 
 **MANDATORY WORKFLOW:**
 
 1. **File issues for remaining work** - Create issues for anything that needs follow-up
 2. **Run quality gates** (if code changed) - Tests, linters, builds
 3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   bd sync     # Issue data only; skip if `bd dolt remote list` shows no remote
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
+4. **Clean up** - Clear stashes, prune remote branches
+5. **Verify** - All changes committed
+6. **Hand off** - Provide context for next session
 
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
+<!-- BEGIN BEADS CODEX SETUP: generated by bd setup codex -->
+## Beads Issue Tracker
 
+Use Beads (`bd`) for durable task tracking in repositories that include it. Use the `beads` skill at `.agents/skills/beads/SKILL.md` (project install) or `~/.agents/skills/beads/SKILL.md` (global install) for Beads workflow guidance, then use the `bd` CLI for issue operations.
+
+### Quick Reference
+
+```bash
+bd ready                # Find available work
+bd show <id>            # View issue details
+bd update <id> --claim  # Claim work
+bd close <id>           # Complete work
+bd prime                # Refresh Beads context
+```
+
+### Rules
+
+- Use `bd` for all task tracking; do not create markdown TODO lists.
+- Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
+- Keep persistent project memory in Beads via `bd remember`; do not create ad hoc memory files.
+
+**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
+<!-- END BEADS CODEX SETUP -->
