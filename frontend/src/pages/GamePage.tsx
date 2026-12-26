@@ -7,10 +7,6 @@ import { TopHUD } from "../components/TopHUD";
 import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
 import { PlanningControls } from "../components/PlanningControls";
 import { CombatControls } from "../components/CombatControls";
-import { ShipLogPanel } from "../components/ShipLogPanel";
-import { OrdersPanel } from "../components/OrdersPanel";
-import { CombatPanel } from "../components/CombatPanel";
-import { PhaseControlPanel } from "../components/PhaseControlPanel";
 import { EventLog } from "../components/EventLog";
 import { ScreenReaderLiveRegion } from "../components/ScreenReaderLiveRegion";
 import { SkipLinks } from "../components/SkipLinks";
@@ -453,28 +449,6 @@ export function GamePage() {
             arcData={arcData}
           />
         )}
-
-        {/* Temporarily hide old panels - will be migrated in future beads */}
-        <div style={{ display: 'none' }}>
-          <ShipLogPanel ship={selectedShip} />
-          <PhaseControlPanel game={game} onGameUpdate={handleGameUpdate} />
-          <OrdersPanel
-            game={game}
-            onGameUpdate={handleGameUpdate}
-            onPreviewPath={handlePreviewPath}
-          />
-          {game.phase === 'combat' && (
-            <CombatPanel
-              game={game}
-              selectedShipId={selectedShipId}
-              onGameUpdate={handleGameUpdate}
-              onShipSelect={handleShipClick}
-              onBroadsideSelected={handleBroadsideSelected}
-              onClearArc={handleClearArc}
-              arcData={arcData}
-            />
-          )}
-        </div>
       </ShipActionPanel>
     </div>
   );

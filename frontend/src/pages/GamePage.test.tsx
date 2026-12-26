@@ -427,13 +427,9 @@ describe("GamePage ship selection", () => {
   it("keeps the next ship's broadside arc when a late fire succeeds", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const before = makeGame({ phase: "combat" });
-    const after: Game = {
-      ...before,
-      ships: {
-        ...before.ships,
-        p1_frigate: { ...before.ships.p1_frigate, load_L: "E" },
-      },
-    };
+    // The fire response is deserialized afresh, so every ship in it is a new object
+    const after: Game = JSON.parse(JSON.stringify(before));
+    after.ships.p1_frigate.load_L = "E";
     let resolveVengeurArc: () => void = () => {};
     mockedApi.getBroadsideArc.mockImplementation((_gameId, shipId) =>
       shipId === "p1_frigate"
