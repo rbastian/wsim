@@ -253,9 +253,10 @@ describe("GamePage after the game ends", () => {
     mockedApi.getGame.mockResolvedValue(endedGame());
     renderGamePage();
 
-    expect(await screen.findByText("P1 WINS!")).toBeInTheDocument();
-    expect(screen.getByText("Game Over")).toBeInTheDocument();
-    expect(screen.getAllByText(END_REASON).length).toBeGreaterThan(0);
+    const heading = await screen.findByRole("heading", { name: "P1 WINS!" });
+    const banner = heading.parentElement as HTMLElement;
+    expect(within(banner).getByText("Game Over")).toBeInTheDocument();
+    expect(within(banner).getByText(END_REASON)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: PHASE_BUTTON })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "New game" }));
@@ -279,7 +280,8 @@ describe("GamePage after the game ends", () => {
     mockedApi.getGame.mockResolvedValue(endedGame({ event_log: [] }));
     renderGamePage();
 
-    expect(await screen.findByText("FS Vengeur struck")).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: "P1 WINS!" });
+    expect(within(heading.parentElement as HTMLElement).getByText("FS Vengeur struck")).toBeInTheDocument();
   });
 });
 
@@ -313,6 +315,42 @@ describe("GamePage ship selection", () => {
       "aria-pressed",
       "true"
     );
+  });
+
+  it("does not carry a movement draft over to the next ship", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "planning" }));
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.type(within(shipPanel()).getByRole("textbox", { name: /movement orders/i }), "1");
+    expect(within(shipPanel()).getByRole("button", { name: "Submit movement orders" })).toBeEnabled();
+
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(shipPanel()).getByRole("textbox", { name: /movement orders/i })).toHaveValue("");
+    expect(within(shipPanel()).getByRole("button", { name: "Submit movement orders" })).toBeDisabled();
+  });
+
+  it("keeps a ship selected right after Escape closes the panel", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(makeGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.keyboard("{Escape}");
+    expect(shipPanel()).not.toHaveClass("open");
+
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    expect(shipPanel()).toHaveClass("open");
+    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
   });
 });
 

@@ -179,6 +179,8 @@ export function GamePage() {
 
   const handlePanelClose = () => {
     setIsPanelOpen(false);
+    // Both Escape listeners can close the panel; keep only one pending timer
+    clearTimeout(panelCloseTimeoutRef.current ?? undefined);
     // Clear selection after a short delay to allow for animation
     panelCloseTimeoutRef.current = setTimeout(() => {
       panelCloseTimeoutRef.current = null;
@@ -423,6 +425,7 @@ export function GamePage() {
         {/* Phase-specific controls */}
         {game.phase === 'planning' && selectedShip && !game.game_ended && (
           <PlanningControls
+            key={selectedShip.id}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
