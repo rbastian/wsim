@@ -55,6 +55,12 @@ function shipPanel() {
   return document.getElementById("ship-actions") as HTMLElement;
 }
 
+// The victory banner holds the winner heading and everything under it
+async function endBanner() {
+  const heading = await screen.findByRole("heading", { name: "P1 WINS!" });
+  return heading.parentElement as HTMLElement;
+}
+
 describe("GamePage event log", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -253,8 +259,7 @@ describe("GamePage after the game ends", () => {
     mockedApi.getGame.mockResolvedValue(endedGame());
     renderGamePage();
 
-    const heading = await screen.findByRole("heading", { name: "P1 WINS!" });
-    const banner = heading.parentElement as HTMLElement;
+    const banner = await endBanner();
     expect(within(banner).getByText("Game Over")).toBeInTheDocument();
     expect(within(banner).getByText(END_REASON)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: PHASE_BUTTON })).toBeNull();
@@ -280,14 +285,14 @@ describe("GamePage after the game ends", () => {
     mockedApi.getGame.mockResolvedValue(endedGame({ event_log: [] }));
     renderGamePage();
 
-    const heading = await screen.findByRole("heading", { name: "P1 WINS!" });
-    expect(within(heading.parentElement as HTMLElement).getByText("FS Vengeur struck")).toBeInTheDocument();
+    expect(within(await endBanner()).getByText("FS Vengeur struck")).toBeInTheDocument();
   });
 });
 
 describe("GamePage ship selection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
   });
 
   afterEach(() => {
@@ -295,7 +300,6 @@ describe("GamePage ship selection", () => {
   });
 
   it("switches to another ship with one click", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockedApi.getGame.mockResolvedValue(makeGame());
     renderGamePage();
@@ -318,7 +322,6 @@ describe("GamePage ship selection", () => {
   });
 
   it("does not carry a movement draft over to the next ship", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockedApi.getGame.mockResolvedValue(makeGame({ phase: "planning" }));
     renderGamePage();
@@ -337,7 +340,6 @@ describe("GamePage ship selection", () => {
   });
 
   it("keeps a ship selected right after Escape closes the panel", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockedApi.getGame.mockResolvedValue(makeGame());
     renderGamePage();
