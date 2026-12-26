@@ -15,7 +15,8 @@ class TargetInfo:
 
     Attributes:
         ship: The target ship
-        distance: Distance in hexes from firing ship
+        distance: Ranking distance for the closest-target rule (see
+            closest_target_distance), whichever hex put the ship in arc
         hex_position: The hex position we're checking (bow or stern)
     """
 
@@ -71,12 +72,14 @@ def get_ships_in_arc(
         if ship.id == firing_ship.id:
             continue
 
-        # Only add ship once even if both bow and stern are in arc
-        distance = closest_target_distance(firing_ship, ship)
         if ship.bow_hex in arc_hexes:
-            targets_in_arc.append(TargetInfo(ship, distance, ship.bow_hex))
+            hex_in_arc = ship.bow_hex
         elif ship.stern_hex in arc_hexes:
-            targets_in_arc.append(TargetInfo(ship, distance, ship.stern_hex))
+            hex_in_arc = ship.stern_hex
+        else:
+            continue
+        distance = closest_target_distance(firing_ship, ship)
+        targets_in_arc.append(TargetInfo(ship, distance, hex_in_arc))
 
     return targets_in_arc
 
