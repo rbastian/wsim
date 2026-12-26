@@ -52,6 +52,11 @@ export function GamePage() {
   const panelCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Counts arc requests; a response whose number is no longer current is dropped
   const arcRequestRef = useRef(0);
+  // Clears the arc and drops any arc response still in flight
+  const resetArc = useCallback(() => {
+    arcRequestRef.current += 1;
+    setArcData(null);
+  }, []);
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -165,8 +170,7 @@ export function GamePage() {
     setSelectedShipId(shipId);
     setIsPanelOpen(true);
     // Clear arc data when selecting a new ship
-    arcRequestRef.current += 1;
-    setArcData(null);
+    resetArc();
 
     // Announce ship selection to screen readers
     if (game) {
@@ -188,8 +192,7 @@ export function GamePage() {
     panelCloseTimeoutRef.current = setTimeout(() => {
       panelCloseTimeoutRef.current = null;
       setSelectedShipId(null);
-      arcRequestRef.current += 1;
-      setArcData(null);
+      resetArc();
     }, 300);
   };
 
@@ -246,10 +249,9 @@ export function GamePage() {
   }, [gameId]);
 
   const handleClearArc = useCallback(() => {
-    arcRequestRef.current += 1;
-    setArcData(null);
+    resetArc();
     setSelectedTargetId(null);
-  }, []);
+  }, [resetArc]);
 
   const handleTargetSelected = useCallback((targetId: string | null) => {
     setSelectedTargetId(targetId);
