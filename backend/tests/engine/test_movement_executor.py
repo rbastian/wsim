@@ -196,7 +196,7 @@ def test_calculate_stern_from_bow_all_facings_odd_col():
 
 def test_execute_ship_turn_left(sample_ship: Ship):
     """Test executing a left turn."""
-    updated_ship = execute_ship_turn(sample_ship, MovementActionType.TURN_LEFT)
+    updated_ship = execute_ship_turn(sample_ship, MovementActionType.TURN_LEFT, 25, 20)
     assert updated_ship.facing == Facing.NW
     # Position should not change
     assert updated_ship.bow_hex == sample_ship.bow_hex
@@ -207,7 +207,7 @@ def test_execute_ship_turn_left(sample_ship: Ship):
 
 def test_execute_ship_turn_right(sample_ship: Ship):
     """Test executing a right turn."""
-    updated_ship = execute_ship_turn(sample_ship, MovementActionType.TURN_RIGHT)
+    updated_ship = execute_ship_turn(sample_ship, MovementActionType.TURN_RIGHT, 25, 20)
     assert updated_ship.facing == Facing.NE
     assert updated_ship.bow_hex == sample_ship.bow_hex
     expected_stern = calculate_stern_from_bow(sample_ship.bow_hex, Facing.NE)
@@ -217,16 +217,47 @@ def test_execute_ship_turn_right(sample_ship: Ship):
 def test_execute_ship_turn_invalid_direction(sample_ship: Ship):
     """Test that invalid turn direction raises error."""
     with pytest.raises(MovementExecutionError, match="Invalid turn direction"):
-        execute_ship_turn(sample_ship, MovementActionType.MOVE_FORWARD)
+        execute_ship_turn(sample_ship, MovementActionType.MOVE_FORWARD, 25, 20)
 
 
 def test_execute_ship_turn_sequence(sample_ship: Ship):
     """Test a sequence of turns."""
     ship = sample_ship
     # Turn left twice from N: N -> NW -> SW
-    ship = execute_ship_turn(ship, MovementActionType.TURN_LEFT)
-    ship = execute_ship_turn(ship, MovementActionType.TURN_LEFT)
+    ship = execute_ship_turn(ship, MovementActionType.TURN_LEFT, 25, 20)
+    ship = execute_ship_turn(ship, MovementActionType.TURN_LEFT, 25, 20)
     assert ship.facing == Facing.SW
+
+
+@pytest.mark.parametrize(
+    ("bow", "stern", "facing", "turn"),
+    [
+        # Top edge: NE to SE puts the stern at (3, -1)
+        ((4, 0), (3, 0), Facing.NE, MovementActionType.TURN_RIGHT),
+        # Right edge: S to SW puts the stern at (25, 9) on a 25-wide map
+        ((24, 10), (24, 9), Facing.S, MovementActionType.TURN_RIGHT),
+        # Bottom edge: NW to N puts the stern at (4, 20) on a 20-high map
+        ((4, 19), (5, 19), Facing.NW, MovementActionType.TURN_RIGHT),
+    ],
+)
+def test_execute_ship_turn_off_map_raises_movement_error(
+    sample_ship: Ship,
+    bow: tuple[int, int],
+    stern: tuple[int, int],
+    facing: Facing,
+    turn: MovementActionType,
+):
+    """A turn that would swing the stern off the map is a MovementExecutionError."""
+    ship = sample_ship.model_copy(
+        update={
+            "bow_hex": HexCoord(col=bow[0], row=bow[1]),
+            "stern_hex": HexCoord(col=stern[0], row=stern[1]),
+            "facing": facing,
+        }
+    )
+    assert ship.stern_hex == calculate_stern_from_bow(ship.bow_hex, facing)
+    with pytest.raises(MovementExecutionError, match="out of bounds"):
+        execute_ship_turn(ship, turn, 25, 20)
 
 
 # ============================================================================

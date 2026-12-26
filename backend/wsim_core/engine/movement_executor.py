@@ -167,18 +167,23 @@ def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
     return get_adjacent_hex(bow, opposite_facing(facing))
 
 
-def execute_ship_turn(ship: Ship, turn_direction: MovementActionType) -> Ship:
+def execute_ship_turn(
+    ship: Ship, turn_direction: MovementActionType, map_width: int, map_height: int
+) -> Ship:
     """Execute a turn action for a ship.
 
     Args:
         ship: The ship to turn
         turn_direction: TURN_LEFT or TURN_RIGHT
+        map_width: Map width for bounds checking
+        map_height: Map height for bounds checking
 
     Returns:
-        Updated ship with new facing (position unchanged)
+        Updated ship with new facing (bow unchanged)
 
     Raises:
-        MovementExecutionError: If turn_direction is invalid
+        MovementExecutionError: If turn_direction is invalid or the new stern
+            would be off the map
     """
     if turn_direction == MovementActionType.TURN_LEFT:
         new_facing = turn_left(ship.facing)
@@ -189,8 +194,16 @@ def execute_ship_turn(ship: Ship, turn_direction: MovementActionType) -> Ship:
             f"Invalid turn direction: {turn_direction}. Must be TURN_LEFT or TURN_RIGHT"
         )
 
-    # Update ship facing and recalculate stern position
-    new_stern = calculate_stern_from_bow(ship.bow_hex, new_facing)
+    # The stern swings to the hex behind the bow; check it is on the map before building it
+    new_stern = get_adjacent_hex_on_map(
+        ship.bow_hex, opposite_facing(new_facing), map_width, map_height
+    )
+    if new_stern is None:
+        raise MovementExecutionError(
+            f"Ship {ship.id} turn would go out of bounds: "
+            f"turning to {new_facing.value} at ({ship.bow_hex.col}, {ship.bow_hex.row}) "
+            f"puts the stern off the map, map size ({map_width}, {map_height})"
+        )
 
     return ship.model_copy(update={"facing": new_facing, "stern_hex": new_stern})
 
@@ -295,7 +308,9 @@ def execute_simultaneous_movement(
                 MovementActionType.TURN_RIGHT,
             ):
                 # Execute turn
-                updated_ships[ship_id] = execute_ship_turn(ship, action.action_type)
+                updated_ships[ship_id] = execute_ship_turn(
+                    ship, action.action_type, map_width, map_height
+                )
                 state.advance_action()
                 total_actions += 1
 
