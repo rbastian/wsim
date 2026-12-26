@@ -2,7 +2,7 @@
 // Provides broadside selector, target selector, aim point selector, and fire button
 // Styled with combat red theme and period typography per UX_REDESIGN.md Phase 4, Bead 8
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import type { Ship, Game, Broadside, AimPoint, BroadsideArcResponse } from "../types/game";
 import { api } from "../api/client";
 
@@ -49,15 +49,6 @@ export function CombatControls({
   const [selectedAim, setSelectedAim] = useState<AimPoint>("hull");
   const [firing, setFiring] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // False once another ship's controls replace these, so a late fire leaves that ship's arc alone
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   // Reset selections when ship changes
   useEffect(() => {
@@ -109,13 +100,12 @@ export function CombatControls({
 
       // Update game state
       onGameUpdate(response.state);
-      if (!mountedRef.current) return;
 
-      // Reset selections after successful fire
+      // Reset selections after successful fire. Clearing the broadside clears the arc through
+      // the effect above, which does not run once another ship's controls have replaced these.
       setSelectedBroadside(null);
       setSelectedTarget(null);
       setSelectedAim("hull");
-      onClearArc();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fire broadside");
       console.error("Failed to fire broadside:", err);
