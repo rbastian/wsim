@@ -256,7 +256,13 @@ def can_fire_broadside(ship: Ship, broadside: Broadside) -> bool:
 
 
 def get_legal_targets(
-    firing_ship: Ship, all_ships: dict[str, Ship], broadside: Broadside, max_range: int = 10
+    firing_ship: Ship,
+    all_ships: dict[str, Ship],
+    broadside: Broadside,
+    max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> list[Ship]:
     """Get legal targets for a broadside firing using the closest-target rule.
 
@@ -268,7 +274,9 @@ def get_legal_targets(
         firing_ship: Ship doing the firing
         all_ships: Dictionary of all ships in the game (by ID)
         broadside: Which broadside (L or R) to check
-        max_range: Maximum range in hexes (default 10)
+        max_range: Maximum range in hexes (default 10), measured like the arc
+        map_width: If given, the arc is clipped to this many columns
+        map_height: If given, the arc is clipped to this many rows
 
     Returns:
         List of legal target ships (empty if no valid targets, or single ship if
@@ -277,7 +285,9 @@ def get_legal_targets(
     from .arc import get_broadside_arc_hexes, hex_distance
 
     # Get all hexes in the broadside arc
-    arc_hexes = get_broadside_arc_hexes(firing_ship, broadside, max_range)
+    arc_hexes = get_broadside_arc_hexes(
+        firing_ship, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     # Find all enemy ships in arc (that are not struck)
     enemy_ships_in_arc: list[tuple[Ship, int]] = []
@@ -295,11 +305,10 @@ def get_legal_targets(
         if ship.struck:
             continue
 
-        # Check if ship's bow or stern is in arc
+        # Check if ship's bow or stern is in arc; the arc already limits the range
         if ship.bow_hex in arc_hexes or ship.stern_hex in arc_hexes:
             distance = hex_distance(firing_ship.bow_hex, ship.bow_hex)
-            if distance <= max_range:
-                enemy_ships_in_arc.append((ship, distance))
+            enemy_ships_in_arc.append((ship, distance))
 
     # If no enemies in arc, return empty list
     if not enemy_ships_in_arc:

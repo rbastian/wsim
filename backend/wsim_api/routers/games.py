@@ -598,7 +598,13 @@ async def fire_broadside(
         )
 
     # Get legal targets using closest-target rule
-    legal_targets = get_legal_targets(firing_ship, game.ships, broadside)
+    legal_targets = get_legal_targets(
+        firing_ship,
+        game.ships,
+        broadside,
+        map_width=game.map_width,
+        map_height=game.map_height,
+    )
 
     if not legal_targets:
         raise HTTPException(
@@ -781,18 +787,34 @@ async def get_broadside_arc_info(
     broadside_enum = Broadside.L if broadside == "L" else Broadside.R
 
     # Get arc hexes
-    arc_hexes_set = get_broadside_arc_hexes(ship, broadside_enum, max_range=10)
+    arc_hexes_set = get_broadside_arc_hexes(
+        ship, broadside_enum, max_range=10, map_width=game.map_width, map_height=game.map_height
+    )
     arc_hexes_list: list[tuple[int, int]] = [
         (hex_coord.col, hex_coord.row) for hex_coord in arc_hexes_set
     ]
 
     # Get ships in arc
     all_ships = list(game.ships.values())
-    ships_in_arc_info = get_ships_in_arc(ship, all_ships, broadside_enum, max_range=10)
+    ships_in_arc_info = get_ships_in_arc(
+        ship,
+        all_ships,
+        broadside_enum,
+        max_range=10,
+        map_width=game.map_width,
+        map_height=game.map_height,
+    )
     ships_in_arc_ids = [target_info.ship.id for target_info in ships_in_arc_info]
 
     # Get valid targets (enforcing closest-target rule)
-    valid_targets_ships = get_all_valid_targets(ship, all_ships, broadside_enum, max_range=10)
+    valid_targets_ships = get_all_valid_targets(
+        ship,
+        all_ships,
+        broadside_enum,
+        max_range=10,
+        map_width=game.map_width,
+        map_height=game.map_height,
+    )
     valid_target_ids = [target.id for target in valid_targets_ships]
 
     # Calculate closest distance for display

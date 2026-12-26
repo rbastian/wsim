@@ -33,6 +33,9 @@ def get_ships_in_arc(
     all_ships: list[Ship],
     broadside: Broadside,
     max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> list[TargetInfo]:
     """Get all ships (any part) within a broadside's firing arc.
 
@@ -48,7 +51,9 @@ def get_ships_in_arc(
         List of TargetInfo for ships in arc (including the firing ship itself,
         friendly ships, struck ships, etc.). Caller must filter as needed.
     """
-    arc_hexes = get_broadside_arc_hexes(firing_ship, broadside, max_range)
+    arc_hexes = get_broadside_arc_hexes(
+        firing_ship, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     targets_in_arc: list[TargetInfo] = []
 
@@ -76,6 +81,9 @@ def get_closest_enemy_in_arc(
     all_ships: list[Ship],
     broadside: Broadside,
     max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> Ship | None:
     """Get the closest enemy ship in firing arc, per closest-target rule.
 
@@ -96,7 +104,9 @@ def get_closest_enemy_in_arc(
         The closest enemy ship if one exists in arc, None otherwise
     """
     # Get all ships in arc
-    ships_in_arc = get_ships_in_arc(firing_ship, all_ships, broadside, max_range)
+    ships_in_arc = get_ships_in_arc(
+        firing_ship, all_ships, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     # Filter to enemies only (different side, not struck)
     enemy_targets = [
@@ -120,6 +130,9 @@ def get_all_valid_targets(
     all_ships: list[Ship],
     broadside: Broadside,
     max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> list[Ship]:
     """Get all valid targets for a broadside (enforcing closest-target rule).
 
@@ -139,7 +152,9 @@ def get_all_valid_targets(
         List of valid target ships (usually 0 or 1 ship, possibly more if equidistant)
     """
     # Get all ships in arc
-    ships_in_arc = get_ships_in_arc(firing_ship, all_ships, broadside, max_range)
+    ships_in_arc = get_ships_in_arc(
+        firing_ship, all_ships, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     # Filter to enemies only (different side, not struck)
     enemy_targets = [
