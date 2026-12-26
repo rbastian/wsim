@@ -15,7 +15,8 @@ class TargetInfo:
 
     Attributes:
         ship: The target ship
-        distance: Distance in hexes from firing ship
+        distance: Ranking distance for the closest-target rule (see
+            closest_target_distance), whichever hex put the ship in arc
         hex_position: The hex position we're checking (bow or stern)
     """
 
@@ -28,11 +29,23 @@ class TargetInfo:
         return f"TargetInfo(ship={self.ship.id}, distance={self.distance})"
 
 
+def closest_target_distance(firing_ship: Ship, target_ship: Ship) -> int:
+    """Distance used to rank targets for the closest-target rule.
+
+    Measured from the firing ship's bow to the target's bow. Arc membership
+    (and so range) is decided separately, by ship distance in arc.py.
+    """
+    return hex_distance(firing_ship.bow_hex, target_ship.bow_hex)
+
+
 def get_ships_in_arc(
     firing_ship: Ship,
     all_ships: list[Ship],
     broadside: Broadside,
     max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> list[TargetInfo]:
     """Get all ships (any part) within a broadside's firing arc.
 
@@ -48,7 +61,9 @@ def get_ships_in_arc(
         List of TargetInfo for ships in arc (including the firing ship itself,
         friendly ships, struck ships, etc.). Caller must filter as needed.
     """
-    arc_hexes = get_broadside_arc_hexes(firing_ship, broadside, max_range)
+    arc_hexes = get_broadside_arc_hexes(
+        firing_ship, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     targets_in_arc: list[TargetInfo] = []
 
@@ -57,16 +72,14 @@ def get_ships_in_arc(
         if ship.id == firing_ship.id:
             continue
 
-        # Check if bow is in arc
-        bow_distance = hex_distance(firing_ship.bow_hex, ship.bow_hex)
         if ship.bow_hex in arc_hexes:
-            targets_in_arc.append(TargetInfo(ship, bow_distance, ship.bow_hex))
-            continue  # Only add ship once even if both bow and stern are in arc
-
-        # Check if stern is in arc
-        stern_distance = hex_distance(firing_ship.bow_hex, ship.stern_hex)
-        if ship.stern_hex in arc_hexes:
-            targets_in_arc.append(TargetInfo(ship, stern_distance, ship.stern_hex))
+            hex_in_arc = ship.bow_hex
+        elif ship.stern_hex in arc_hexes:
+            hex_in_arc = ship.stern_hex
+        else:
+            continue
+        distance = closest_target_distance(firing_ship, ship)
+        targets_in_arc.append(TargetInfo(ship, distance, hex_in_arc))
 
     return targets_in_arc
 
@@ -76,6 +89,9 @@ def get_closest_enemy_in_arc(
     all_ships: list[Ship],
     broadside: Broadside,
     max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> Ship | None:
     """Get the closest enemy ship in firing arc, per closest-target rule.
 
@@ -96,7 +112,9 @@ def get_closest_enemy_in_arc(
         The closest enemy ship if one exists in arc, None otherwise
     """
     # Get all ships in arc
-    ships_in_arc = get_ships_in_arc(firing_ship, all_ships, broadside, max_range)
+    ships_in_arc = get_ships_in_arc(
+        firing_ship, all_ships, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     # Filter to enemies only (different side, not struck)
     enemy_targets = [
@@ -120,6 +138,9 @@ def get_all_valid_targets(
     all_ships: list[Ship],
     broadside: Broadside,
     max_range: int = 10,
+    *,
+    map_width: int | None = None,
+    map_height: int | None = None,
 ) -> list[Ship]:
     """Get all valid targets for a broadside (enforcing closest-target rule).
 
@@ -139,7 +160,9 @@ def get_all_valid_targets(
         List of valid target ships (usually 0 or 1 ship, possibly more if equidistant)
     """
     # Get all ships in arc
-    ships_in_arc = get_ships_in_arc(firing_ship, all_ships, broadside, max_range)
+    ships_in_arc = get_ships_in_arc(
+        firing_ship, all_ships, broadside, max_range, map_width=map_width, map_height=map_height
+    )
 
     # Filter to enemies only (different side, not struck)
     enemy_targets = [
