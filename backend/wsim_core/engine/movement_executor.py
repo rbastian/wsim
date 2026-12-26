@@ -101,6 +101,24 @@ def opposite_facing(facing: Facing) -> Facing:
     return opposite_map[facing]
 
 
+# Neighbour offsets for the odd-q vertical layout (odd columns shifted down half a row)
+# Format: (col_offset, row_offset_even_col, row_offset_odd_col)
+_DIRECTION_OFFSETS: dict[Facing, tuple[int, int, int]] = {
+    Facing.N: (0, -1, -1),
+    Facing.NE: (1, -1, 0),
+    Facing.SE: (1, 0, 1),
+    Facing.S: (0, 1, 1),
+    Facing.SW: (-1, 0, 1),
+    Facing.NW: (-1, -1, 0),
+}
+
+
+def _step(col: int, row: int, direction: Facing) -> tuple[int, int]:
+    """Return the (col, row) one hex away in direction, which may be off the map."""
+    col_offset, row_offset_even, row_offset_odd = _DIRECTION_OFFSETS[direction]
+    return col + col_offset, row + (row_offset_odd if col % 2 == 1 else row_offset_even)
+
+
 def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
     """Get the adjacent hex in the given direction.
 
@@ -116,24 +134,8 @@ def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
     Returns:
         The adjacent hex coordinate in that direction
     """
-    col, row = hex_coord.col, hex_coord.row
-    is_odd_col = col % 2 == 1
-
-    # Direction offsets for odd-q vertical layout
-    # Format: (col_offset, row_offset_even_col, row_offset_odd_col)
-    direction_offsets = {
-        Facing.N: (0, -1, -1),
-        Facing.NE: (1, -1, 0),
-        Facing.SE: (1, 0, 1),
-        Facing.S: (0, 1, 1),
-        Facing.SW: (-1, 0, 1),
-        Facing.NW: (-1, -1, 0),
-    }
-
-    col_offset, row_offset_even, row_offset_odd = direction_offsets[direction]
-    row_offset = row_offset_odd if is_odd_col else row_offset_even
-
-    return HexCoord(col=col + col_offset, row=row + row_offset)
+    col, row = _step(hex_coord.col, hex_coord.row, direction)
+    return HexCoord(col=col, row=row)
 
 
 def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
@@ -204,23 +206,7 @@ def execute_ship_forward_movement(
     new_bow_row = ship.bow_hex.row
 
     for _ in range(distance):
-        # Calculate next position
-        is_odd_col = new_bow_col % 2 == 1
-
-        direction_offsets = {
-            Facing.N: (0, -1, -1),
-            Facing.NE: (1, -1, 0),
-            Facing.SE: (1, 0, 1),
-            Facing.S: (0, 1, 1),
-            Facing.SW: (-1, 0, 1),
-            Facing.NW: (-1, -1, 0),
-        }
-
-        col_offset, row_offset_even, row_offset_odd = direction_offsets[ship.facing]
-        row_offset = row_offset_odd if is_odd_col else row_offset_even
-
-        new_bow_col += col_offset
-        new_bow_row += row_offset
+        new_bow_col, new_bow_row = _step(new_bow_col, new_bow_row, ship.facing)
 
         # Check bounds before continuing
         if (

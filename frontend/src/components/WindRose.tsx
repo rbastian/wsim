@@ -1,22 +1,20 @@
 // WindRose SVG component with directional pointer
 
+import type { WindDirection } from '../types/game';
+import { FACINGS, FACING_SCREEN_ANGLES } from '../types/facing';
+
 interface WindRoseProps {
-  direction: string; // "N", "NE", "SE", "S", "SW", "NW"
+  direction: WindDirection;
   size?: number;
 }
 
-// Compass angles of the six flat-top hex directions (N = 0, clockwise)
-const DIRECTION_ANGLES: Record<string, number> = {
-  N: 0,
-  NE: 60,
-  SE: 120,
-  S: 180,
-  SW: 240,
-  NW: 300,
-};
+// Compass angle (N = 0, clockwise) of a hex direction: its screen angle turned so N points up
+function compassAngle(direction: WindDirection): number {
+  return FACING_SCREEN_ANGLES[direction] + 90;
+}
 
 export function WindRose({ direction, size = 60 }: WindRoseProps) {
-  const angle = DIRECTION_ANGLES[direction] || 0;
+  const angle = compassAngle(direction);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
@@ -53,9 +51,9 @@ export function WindRose({ direction, size = 60 }: WindRoseProps) {
       />
 
       {/* Six hex directions background */}
-      {Object.values(DIRECTION_ANGLES).map((deg) => (
+      {FACINGS.map((d) => (
         <line
-          key={`direction-${deg}`}
+          key={`direction-${d}`}
           x1="50"
           y1="50"
           x2="50"
@@ -63,7 +61,7 @@ export function WindRose({ direction, size = 60 }: WindRoseProps) {
           stroke="#8b7355"
           strokeWidth="2"
           opacity="0.3"
-          transform={`rotate(${deg} 50 50)`}
+          transform={`rotate(${compassAngle(d)} 50 50)`}
         />
       ))}
 

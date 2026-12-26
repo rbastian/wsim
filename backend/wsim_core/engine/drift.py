@@ -10,7 +10,7 @@ from ..models.common import Facing, GamePhase, WindDirection
 from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .movement_executor import calculate_stern_from_bow, get_adjacent_hex
+from .movement_executor import calculate_stern_from_bow, get_adjacent_hex, opposite_facing
 
 
 class DriftResult(BaseModel):
@@ -31,15 +31,7 @@ def get_downwind_direction(wind_direction: WindDirection) -> WindDirection:
     Returns:
         Direction wind is blowing TO (downwind)
     """
-    opposite_map = {
-        WindDirection.N: WindDirection.S,
-        WindDirection.NE: WindDirection.SW,
-        WindDirection.SE: WindDirection.NW,
-        WindDirection.S: WindDirection.N,
-        WindDirection.SW: WindDirection.NE,
-        WindDirection.NW: WindDirection.SE,
-    }
-    return opposite_map[wind_direction]
+    return WindDirection(opposite_facing(Facing(wind_direction.value)).value)
 
 
 def _on_map(hex_coord: HexCoord, map_width: int, map_height: int) -> bool:
@@ -123,7 +115,7 @@ def apply_drift(
 
             if (
                 new_bow is None
-                or new_stern is None
+                or new_stern is None  # narrows the type; None together with new_bow
                 or not _on_map(new_bow, map_width, map_height)
                 or not _on_map(new_stern, map_width, map_height)
             ):
