@@ -335,6 +335,15 @@ describe("GamePage readiness indicators", () => {
     });
   }
 
+  // The ready stroke, its pulse and the checkmark badge
+  function readinessMarks(ship: HTMLElement) {
+    return [
+      ship.querySelector(`circle[stroke="${READY_GREEN}"]`),
+      ship.querySelector('animate[attributeName="opacity"]'),
+      ship.querySelector(`circle[fill="${READY_GREEN}"]`),
+    ];
+  }
+
   async function findSwift() {
     return screen.findByRole("button", { name: /^HMS Swift, P1/ });
   }
@@ -346,9 +355,7 @@ describe("GamePage readiness indicators", () => {
     // The ready state is set in an effect after the game loads
     const swift = await findSwift();
     await waitFor(() => expect(swift).toHaveAccessibleName(/, Ready$/));
-    expect(swift.querySelector(`circle[stroke="${READY_GREEN}"]`)).not.toBeNull();
-    expect(swift.querySelector('animate[attributeName="opacity"]')).not.toBeNull();
-    expect(swift.querySelector(`circle[fill="${READY_GREEN}"]`)).not.toBeNull();
+    readinessMarks(swift).forEach((mark) => expect(mark).not.toBeNull());
   });
 
   it.each(["movement", "combat", "reload"] as const)(
@@ -361,9 +368,7 @@ describe("GamePage readiness indicators", () => {
       // Let the effect that sets the ready state run before checking
       await act(async () => {});
       expect(swift).not.toHaveAccessibleName(/ready/i);
-      expect(swift.querySelector(`circle[stroke="${READY_GREEN}"]`)).toBeNull();
-      expect(swift.querySelector('animate[attributeName="opacity"]')).toBeNull();
-      expect(swift.querySelector(`circle[fill="${READY_GREEN}"]`)).toBeNull();
+      readinessMarks(swift).forEach((mark) => expect(mark).toBeNull());
     }
   );
 });

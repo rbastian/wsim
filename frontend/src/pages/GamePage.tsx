@@ -158,10 +158,8 @@ export function GamePage() {
 
   const handleShipClick = (shipId: string) => {
     // A click on another ship first closes the open panel; keep that close from clearing the new selection
-    if (panelCloseTimeoutRef.current) {
-      clearTimeout(panelCloseTimeoutRef.current);
-      panelCloseTimeoutRef.current = null;
-    }
+    clearTimeout(panelCloseTimeoutRef.current ?? undefined);
+    panelCloseTimeoutRef.current = null;
     setSelectedShipId(shipId);
     setIsPanelOpen(true);
     // Clear arc data when selecting a new ship
