@@ -1,6 +1,6 @@
 # Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `bd onboard` to get started.
+This project uses **bd** (beads) for issue tracking. On a fresh clone, run `bd bootstrap` to create the local issue database. See `CLAUDE.md` for how issues are stored and synced.
 
 ## Quick Reference
 
@@ -9,7 +9,7 @@ bd ready              # Find available work
 bd show <id>          # View issue details
 bd update <id> --status in_progress  # Claim work
 bd close <id>         # Complete work
-bd sync               # Sync with git
+bd sync               # Sync issues with the Dolt remote (not git)
 ```
 
 ## Landing the Plane (Session Completion)
@@ -24,7 +24,7 @@ bd sync               # Sync with git
 4. **PUSH TO REMOTE** - This is MANDATORY:
    ```bash
    git pull --rebase
-   bd sync
+   bd sync     # Issue data only; skip if `bd dolt remote list` shows no remote
    git push
    git status  # MUST show "up to date with origin"
    ```

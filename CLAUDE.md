@@ -8,7 +8,11 @@ This project uses **beads** (`bd` command) for issue tracking:
 
 - Issue prefix: `wsim-` (e.g., `wsim-w5u`)
 - All commands support `--json` flag for structured output
-- Always run `bd sync` after making issue changes to commit and push
+- Issues live in a local Dolt database under `.beads/`, which git ignores. Never commit it
+- On a fresh clone, run `bd bootstrap` to create the database
+- Run `bd sync` after making issue changes. It pulls from and pushes to the Dolt remote; it does not make git commits
+- If `bd dolt remote list` shows no remote, issue changes stay on this machine. Ask before adding a remote or pushing to one
+- `.beads/issues.jsonl` is a snapshot from before the move to Dolt and is not updated automatically. Do not edit it by hand
 - Include issue ID in commit messages: `git commit -m "Fix bug (wsim-abc)"`
 
 ### Common Commands
@@ -29,8 +33,8 @@ bd close <id> --reason "Completed"        # Close task
 # Dependencies
 bd dep add <child-id> <parent-id>         # Create blocking dependency
 
-# Sync with git
-bd sync                                   # Export, commit, push
+# Sync with the Dolt remote (separate from git push)
+bd sync                                   # Pull, merge, push issue data
 ```
 
 ## Git Workflow
