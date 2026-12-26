@@ -4,13 +4,18 @@ Implements the drift rule: ships that fail to advance their bow hex for 2 consec
 turns must drift 1 hex downwind.
 """
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from ..models.common import Facing, GamePhase, WindDirection
 from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .movement_executor import calculate_stern_from_bow, get_adjacent_hex, opposite_facing
+from .movement_executor import (
+    calculate_stern_from_bow,
+    get_adjacent_hex,
+    is_adjacent_on_map,
+    opposite_facing,
+)
 
 
 class DriftResult(BaseModel):
@@ -32,10 +37,6 @@ def get_downwind_direction(wind_direction: WindDirection) -> WindDirection:
         Direction wind is blowing TO (downwind)
     """
     return WindDirection(opposite_facing(Facing(wind_direction.value)).value)
-
-
-def _on_map(hex_coord: HexCoord, map_width: int, map_height: int) -> bool:
-    return hex_coord.col < map_width and hex_coord.row < map_height
 
 
 def update_drift_tracking(
@@ -105,20 +106,17 @@ def apply_drift(
         if ship.turns_without_bow_advance >= 2:
             # Move the bow 1 hex downwind, then put the stern behind it on the
             # ship's axis. Offsetting the stern separately breaks the axis when
-            # bow and stern are on columns of different parity.
-            try:
+            # bow and stern are on columns of different parity. Each hex is
+            # checked against the map edges before its HexCoord is built.
+            new_bow = new_stern = None
+            if is_adjacent_on_map(ship.bow_hex, downwind_facing, map_width, map_height):
                 new_bow = get_adjacent_hex(ship.bow_hex, downwind_facing)
-                new_stern = calculate_stern_from_bow(new_bow, ship.facing)
-            except ValidationError:
-                # A negative coordinate is off the map
-                new_bow = new_stern = None
+                if is_adjacent_on_map(
+                    new_bow, opposite_facing(ship.facing), map_width, map_height
+                ):
+                    new_stern = calculate_stern_from_bow(new_bow, ship.facing)
 
-            if (
-                new_bow is None
-                or new_stern is None  # narrows the type; None together with new_bow
-                or not _on_map(new_bow, map_width, map_height)
-                or not _on_map(new_stern, map_width, map_height)
-            ):
+            if new_bow is None or new_stern is None:
                 # Skip drift if it would go out of bounds
                 updated_ships[ship_id] = ship
                 events.append(

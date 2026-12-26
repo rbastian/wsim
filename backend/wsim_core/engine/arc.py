@@ -4,6 +4,8 @@ This module determines which hexes are within a ship's broadside firing arcs.
 Ships fire broadsides perpendicular to their facing direction.
 """
 
+from pydantic import ValidationError
+
 from ..models.common import Broadside, Facing
 from ..models.hex import HexCoord
 from ..models.ship import Ship
@@ -44,7 +46,31 @@ def get_broadside_arc_hexes(ship: Ship, broadside: Broadside, max_range: int = 1
         # Trace outward from center in this direction up to max_range
         _trace_arc_cone(center_hex, direction, max_range, arc_hexes)
 
+    # Fill the hexes between the two lines, so targets directly abeam are in the arc
+    _fill_between(center_hex, arc_directions[0], arc_directions[1], max_range, arc_hexes)
+
     return arc_hexes
+
+
+def _fill_between(
+    start_hex: HexCoord, first: Facing, second: Facing, max_range: int, arc_hexes: set[HexCoord]
+) -> None:
+    """Add every hex reached by i steps in first and then j steps in second, i + j <= max_range."""
+    from .movement_executor import get_adjacent_hex
+
+    line_hex = start_hex
+    for i in range(1, max_range):
+        try:
+            line_hex = get_adjacent_hex(line_hex, first)
+        except ValidationError:
+            return
+        current = line_hex
+        for _ in range(max_range - i):
+            try:
+                current = get_adjacent_hex(current, second)
+            except ValidationError:
+                break
+            arc_hexes.add(current)
 
 
 def _get_broadside_directions(facing: Facing, broadside: Broadside) -> list[Facing]:

@@ -138,6 +138,18 @@ def get_adjacent_hex(hex_coord: HexCoord, direction: Facing) -> HexCoord:
     return HexCoord(col=col, row=row)
 
 
+def is_adjacent_on_map(
+    hex_coord: HexCoord, direction: Facing, map_width: int, map_height: int
+) -> bool:
+    """Return whether the hex adjacent in direction lies on the map.
+
+    Check this before calling get_adjacent_hex near a map edge, because a
+    HexCoord cannot hold a negative coordinate.
+    """
+    col, row = _step(hex_coord.col, hex_coord.row, direction)
+    return 0 <= col < map_width and 0 <= row < map_height
+
+
 def calculate_stern_from_bow(bow: HexCoord, facing: Facing) -> HexCoord:
     """Calculate stern hex based on bow hex and facing.
 
@@ -201,28 +213,16 @@ def execute_ship_forward_movement(
     if distance <= 0:
         return ship
 
-    # Calculate new bow position step by step, checking bounds at each step
-    new_bow_col = ship.bow_hex.col
-    new_bow_row = ship.bow_hex.row
-
+    # Move the bow one hex at a time, checking bounds before each step
+    new_bow = ship.bow_hex
     for _ in range(distance):
-        new_bow_col, new_bow_row = _step(new_bow_col, new_bow_row, ship.facing)
-
-        # Check bounds before continuing
-        if (
-            new_bow_col < 0
-            or new_bow_col >= map_width
-            or new_bow_row < 0
-            or new_bow_row >= map_height
-        ):
+        if not is_adjacent_on_map(new_bow, ship.facing, map_width, map_height):
             raise MovementExecutionError(
                 f"Ship {ship.id} movement would go out of bounds: "
-                f"attempted position ({new_bow_col}, {new_bow_row}), "
+                f"step {ship.facing.value} from ({new_bow.col}, {new_bow.row}), "
                 f"map size ({map_width}, {map_height})"
             )
-
-    # Create new bow position (validated to be in bounds)
-    new_bow = HexCoord(col=new_bow_col, row=new_bow_row)
+        new_bow = get_adjacent_hex(new_bow, ship.facing)
 
     # Calculate new stern position
     new_stern = calculate_stern_from_bow(new_bow, ship.facing)

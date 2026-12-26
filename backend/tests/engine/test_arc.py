@@ -96,6 +96,8 @@ class TestBroadsideArcHexes:
         assert HexCoord(col=8, row=9) in left_arc  # Further NW
         assert HexCoord(col=9, row=10) in left_arc  # SW
         assert HexCoord(col=8, row=11) in left_arc  # Further SW
+        assert HexCoord(col=9, row=10) in left_arc  # West
+        assert HexCoord(col=8, row=10) in left_arc  # Further west
 
         # Right broadside should fire to the east (starboard)
         right_arc = get_broadside_arc_hexes(ship, Broadside.R, max_range=3)
@@ -105,6 +107,8 @@ class TestBroadsideArcHexes:
         assert HexCoord(col=12, row=9) in right_arc  # Further NE
         assert HexCoord(col=11, row=10) in right_arc  # SE
         assert HexCoord(col=12, row=11) in right_arc  # Further SE
+        assert HexCoord(col=11, row=10) in right_arc  # East
+        assert HexCoord(col=12, row=10) in right_arc  # Further east
 
     def test_arc_respects_max_range(self) -> None:
         """Arc should only extend to max_range."""
@@ -186,6 +190,8 @@ class TestIsHexInBroadsideArc:
         target = HexCoord(col=8, row=11)  # Two hexes SW of ship
 
         assert is_hex_in_broadside_arc(ship, target, Broadside.L, max_range=5)
+        assert is_hex_in_broadside_arc(ship, HexCoord(col=8, row=10), Broadside.L, max_range=5)
+        assert is_hex_in_broadside_arc(ship, HexCoord(col=12, row=10), Broadside.R, max_range=5)
 
     def test_hex_out_of_arc_returns_false(self) -> None:
         """Hex clearly not in arc should return False."""
@@ -249,3 +255,4 @@ class TestIsHexInBroadsideArc:
 
         # Should work with default range (10)
         assert is_hex_in_broadside_arc(ship, target, Broadside.L)  # Use default max_range
+        assert is_hex_in_broadside_arc(ship, HexCoord(col=5, row=10), Broadside.L)  # 5 west

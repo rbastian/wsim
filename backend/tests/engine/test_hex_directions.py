@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from wsim_core.engine.arc import hex_distance
+from wsim_core.engine.arc import hex_distance, is_hex_in_broadside_arc
+from wsim_core.engine.collision import get_ship_hexes
 from wsim_core.engine.drift import apply_drift
 from wsim_core.engine.movement_executor import (
     calculate_stern_from_bow,
@@ -16,7 +17,7 @@ from wsim_core.engine.movement_executor import (
     turn_right,
 )
 from wsim_core.engine.movement_parser import parse_movement
-from wsim_core.models.common import Facing, LoadState, Side, WindDirection
+from wsim_core.models.common import Broadside, Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
@@ -130,14 +131,52 @@ def test_drift_moves_bow_one_hex_downwind():
     assert updated["s1"].bow_hex == get_adjacent_hex(ship.bow_hex, Facing.NE)
 
 
-def test_frigate_duel_ships_close_within_three_turns():
+@pytest.mark.parametrize("wind", [WindDirection.NE, WindDirection.SE])
+def test_drift_off_west_edge_is_blocked(wind: WindDirection):
+    """A drift to a negative column is blocked with an event, not an exception."""
+    ship = make_ship(HexCoord(col=0, row=10), Facing.N, turns_without_bow_advance=2)
+    updated, result = apply_drift({"s1": ship}, wind, 40, 40, 1)
+    assert updated["s1"] == ship
+    assert result.drifted_ships == {}
+    assert result.events[0].event_type == "drift_blocked"
+
+
+@pytest.mark.parametrize("facing", [Facing.NE, Facing.SE])
+def test_drift_blocked_when_stern_would_leave_map(facing: Facing):
+    """The bow stays on the map but the stern behind it would land on column -1."""
+    ship = make_ship(HexCoord(col=1, row=10), facing, turns_without_bow_advance=2)
+    updated, result = apply_drift({"s1": ship}, WindDirection.NE, 40, 40, 1)
+    assert updated["s1"] == ship
+    assert result.events[0].event_type == "drift_blocked"
+
+
+def test_frigate_duel_ships_meet_for_battle_within_three_turns():
+    """With both ships ordered 4 for three turns, they come within 6 hexes and broadside range.
+
+    Movement runs one hex at a time, both ships together, so the closest approach is
+    measured during the turns and not only at their ends.
+    """
     scenario = load_scenario_from_file(SCENARIOS_DIR / "mvp_frigate_duel_v1.json")
     game = initialize_game_from_scenario(scenario, "duel")
     ships = game.ships
-    movements = {ship_id: parse_movement("4") for ship_id in ships}
+    one_hex = {ship_id: parse_movement("1") for ship_id in ships}
 
-    for _ in range(3):
-        ships, _ = execute_simultaneous_movement(ships, movements, game.map_width, game.map_height)
+    closest = None
+    for _ in range(3 * 4):
+        # Raises MovementExecutionError if a ship would leave the map
+        ships, _ = execute_simultaneous_movement(ships, one_hex, game.map_width, game.map_height)
+        p1, p2 = ships.values()
+        assert not get_ship_hexes(p1) & get_ship_hexes(p2), "ships collided"
+        distance = hex_distance(p1.bow_hex, p2.bow_hex)
+        if closest is None or distance < closest[0]:
+            closest = (distance, p1, p2)
 
-    p1, p2 = ships.values()
-    assert hex_distance(p1.bow_hex, p2.bow_hex) <= 6
+    assert closest is not None
+    distance, p1, p2 = closest
+    assert distance <= 6
+    for firer, target in ((p1, p2), (p2, p1)):
+        assert any(
+            is_hex_in_broadside_arc(firer, hex_, side, max_range=10)
+            for side in Broadside
+            for hex_ in get_ship_hexes(target)
+        ), f"{target.id} not in a broadside arc of {firer.id}"

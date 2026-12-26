@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.serialization.scenario_loader import (
@@ -15,6 +16,8 @@ from wsim_core.serialization.scenario_loader import (
     load_scenario_from_dict,
     load_scenario_from_file,
 )
+
+SCENARIOS_DIR = Path(__file__).parent.parent.parent / "scenarios"
 
 
 def test_load_valid_scenario_from_dict():
@@ -630,3 +633,21 @@ def test_load_scenario_from_file_with_value_error_out_of_bounds():
             load_scenario_from_file(temp_file)
     finally:
         Path(temp_file).unlink()
+
+
+@pytest.mark.parametrize(
+    "scenario_file",
+    [
+        "mvp_frigate_duel_v1.json",
+        "mvp_crossing_paths_v1.json",
+        "mvp_two_ship_line_battle_v1.json",
+    ],
+)
+def test_every_starting_stern_is_on_the_ship_axis(scenario_file):
+    """Every ship in every scenario starts with its stern directly behind its bow."""
+    scenario = load_scenario_from_file(SCENARIOS_DIR / scenario_file)
+    game = initialize_game_from_scenario(scenario, "stern-check")
+
+    assert game.ships
+    for ship in game.ships.values():
+        assert ship.stern_hex == calculate_stern_from_bow(ship.bow_hex, ship.facing), ship.id
