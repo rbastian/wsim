@@ -138,38 +138,27 @@ def _resolve_entry(
     return "die_roll", [winner], rolls
 
 
-def _resolve_pair(
-    pair: list[str],
+def _resolve_group(
+    group: list[str],
     contested: list[HexCoord],
     before: dict[str, Ship],
     ships: dict[str, Ship],
     turning: set[str],
     rng: RNG,
 ) -> Outcome:
-    """Decide a collision of two ships (rule 1, else rules 2 and 3)."""
-    holders = [s for s in pair if get_ship_hexes(before[s]) & set(contested)]
-    if len(holders) == 2:
-        return "held", [], {}  # head-on: each held one of the contested hexes
-    if holders:
-        return "held", holders, {}
-    # Each step brings a ship into one new hex, so two ships that held none of
-    # their shared hexes both entered the same single hex.
-    return _resolve_entry(contested[0], pair, ships, turning, rng)
+    """Decide a collision: rule 1 (held), else rules 2 and 3.
 
-
-def _resolve_crowded_hex(
-    hex_coord: HexCoord,
-    group: list[str],
-    before: dict[str, Ship],
-    ships: dict[str, Ship],
-    turning: set[str],
-    rng: RNG,
-) -> Outcome:
-    """Decide a hex that three or more ships share."""
-    holders = [s for s in group if hex_coord in get_ship_hexes(before[s])]
+    The group is a pair of ships with the hexes they share, or every ship in one
+    hex that three or more ships share.
+    """
+    holders = [s for s in group if get_ship_hexes(before[s]) & set(contested)]
     if len(holders) == 1:
         return "held", holders, {}
-    return _resolve_entry(hex_coord, group, ships, turning, rng)
+    if len(holders) == 2 == len(group):
+        return "held", [], {}  # head-on: each held one of the contested hexes
+    # Each step brings a ship into one new hex, so ships that held none of their
+    # shared hexes all entered the same single hex.
+    return _resolve_entry(contested[0], group, ships, turning, rng)
 
 
 def _overlapping_pairs(ships: dict[str, Ship]) -> list[tuple[str, str]]:
@@ -220,26 +209,17 @@ def resolve_step_collisions(
             if not contested:
                 continue  # an earlier revert in this pass separated them
 
-            crowded = None
-            for hex_coord in contested:
-                occupants = sorted(s for s in ships if hex_coord in get_ship_hexes(ships[s]))
-                if len(occupants) > 2:
-                    crowded = (hex_coord, occupants)
-                    break
-
+            occupancy = detect_hex_occupancy(ships)
+            crowded = next((h for h in contested if len(occupancy[h]) > 2), None)
             if crowded is None:
                 group = [a, b]
-                rule, staying, rolls = _resolve_pair(group, contested, before, ships, turning, rng)
-                pair_hexes = {(a, b): contested}
             else:
-                hex_coord, group = crowded
-                rule, staying, rolls = _resolve_crowded_hex(
-                    hex_coord, group, before, ships, turning, rng
-                )
-                pair_hexes = {
-                    (x, y): sorted(get_ship_hexes(ships[x]) & get_ship_hexes(ships[y]), key=_hex_key)
-                    for x, y in combinations(group, 2)
-                }
+                group, contested = sorted(occupancy[crowded]), [crowded]
+            rule, staying, rolls = _resolve_group(group, contested, before, ships, turning, rng)
+            pair_hexes = {
+                (x, y): sorted(get_ship_hexes(ships[x]) & get_ship_hexes(ships[y]), key=_hex_key)
+                for x, y in combinations(group, 2)
+            }
 
             for (x, y), shared in pair_hexes.items():
                 records.append(

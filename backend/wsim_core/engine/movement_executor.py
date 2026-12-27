@@ -5,7 +5,7 @@ simultaneously (a turn or one hex forward is a step), resolving collisions at
 the step where they happen, and tracks hex geometry and movement.
 """
 
-from itertools import groupby
+from itertools import count, groupby
 
 from pydantic import BaseModel, Field
 
@@ -322,9 +322,7 @@ def execute_simultaneous_movement(
     collisions: list[CollisionRecord] = []
     current = {ship_id: ship.model_copy(deep=True) for ship_id, ship in ships.items()}
 
-    step = 0
-    while True:
-        step += 1
+    for step in count(1):
         movers = {
             ship_id: plan[step - 1]
             for ship_id, plan in plans.items()
