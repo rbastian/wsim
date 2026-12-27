@@ -39,20 +39,19 @@ function validateMovementSyntax(movement: string): { valid: boolean; error?: str
 }
 
 export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: PlanningControlsProps) {
-  const [movement, setMovement] = useState<string>("");
+  // A fouled ship cannot move or turn, so its only order is 0
+  const [movement, setMovement] = useState<string>(ship.fouled ? "0" : "");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [markingReady, setMarkingReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isValid, setIsValid] = useState(false);
+  const [isValid, setIsValid] = useState(ship.fouled);
 
   // Get player's order status
   const playerOrdersData = ship.side === "P1" ? game.p1_orders : game.p2_orders;
   const hasSubmittedOrders = playerOrdersData !== null && playerOrdersData.orders.some(o => o.ship_id === ship.id);
   const isReady = playerOrdersData?.ready || false;
-  // A fouled ship cannot move or turn, so its only order is 0
   const fouled = ship.fouled;
-  const shownMovement = fouled ? "0" : movement;
 
   // Check if ALL ships on this side have submitted orders
   const allShipsHaveOrders = (() => {
@@ -74,13 +73,13 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
   useEffect(() => {
     if (playerOrdersData && playerOrdersData.orders.length > 0) {
       const shipOrder = playerOrdersData.orders.find(o => o.ship_id === ship.id);
-      if (shipOrder) {
+      if (shipOrder && !fouled) {
         setMovement(shipOrder.movement_string);
         const validation = validateMovementSyntax(shipOrder.movement_string);
         setIsValid(validation.valid);
       }
     }
-  }, [playerOrdersData, ship.id]);
+  }, [playerOrdersData, ship.id, fouled]);
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
@@ -109,7 +108,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
   };
 
   const handleSubmitOrders = async () => {
-    if (!(isValid || fouled) || isReady) return;
+    if (!isValid || isReady) return;
 
     setSubmitting(true);
     setError(null);
@@ -125,7 +124,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
         if (s.id === ship.id) {
           return {
             ship_id: ship.id,
-            movement_string: shownMovement.trim(),
+            movement_string: movement.trim(),
           };
         } else {
           // Keep existing orders for other ships; a fouled ship can only hold still
@@ -171,7 +170,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
     }
   };
 
-  const canSubmit = (isValid || fouled) && !isReady && !submitting;
+  const canSubmit = isValid && !isReady && !submitting;
   const canMarkReady = hasSubmittedOrders && allShipsHaveOrders && !isReady && !markingReady;
 
   return (
@@ -218,7 +217,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
       {/* Movement input */}
       <input
         type="text"
-        value={shownMovement}
+        value={movement}
         onChange={(e) => handleMovementChange(e.target.value)}
         onFocus={() => onPreviewPath && onPreviewPath(ship.id, movement)}
         onBlur={() => onPreviewPath && onPreviewPath(null, "")}

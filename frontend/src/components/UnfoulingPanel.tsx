@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import type { EventLogEntry, Game, Ship, Side } from "../types/game";
+import { fouledPartners } from "../types/fouling";
 import { SHIP_ACTION_PANEL_WIDTH } from "./ShipActionPanel";
 
 interface UnfoulingPanelProps {
@@ -20,10 +21,9 @@ const SIDES: Side[] = ["P1", "P2"];
 
 // One row per ship of each pair fouled before this turn, in the scenario's ship order
 function pairRows(game: Game): PairRow[] {
-  const ships = Object.values(game.ships);
-  return ships.flatMap((ship) =>
-    ships
-      .filter((partner) => (ship.fouled_with[partner.id] ?? game.turn_number) < game.turn_number)
+  return Object.values(game.ships).flatMap((ship) =>
+    fouledPartners(ship, game.ships)
+      .filter((partner) => ship.fouled_with[partner.id] < game.turn_number)
       .map((partner) => ({ ship, partner }))
   );
 }
@@ -107,7 +107,8 @@ export function UnfoulingPanel({ game, onGameUpdate }: UnfoulingPanelProps) {
     <aside
       role="complementary"
       aria-label="Unfouling panel"
-      className="unfouling-panel"
+      // The ship action panel's classes give it the same responsive layout
+      className="ship-action-panel open unfouling-panel"
       style={{
         position: "fixed",
         right: 0,
