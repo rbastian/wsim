@@ -68,6 +68,18 @@ export function CombatControls({
     }
   }, [ship.id, selectedBroadside, onBroadsideSelected, onClearArc]);
 
+  // A side that is done firing cannot fire again this combat phase
+  const sideDone = game.combat_done[ship.side];
+
+  // Drop the selections when the side finishes; clearing the broadside clears the arc above
+  useEffect(() => {
+    if (sideDone) {
+      setSelectedBroadside(null);
+      setSelectedTarget(null);
+      setSelectedAim("hull");
+    }
+  }, [sideDone]);
+
   // Notify parent of target selection changes
   useEffect(() => {
     if (onTargetSelected) {
@@ -113,9 +125,6 @@ export function CombatControls({
       setFiring(false);
     }
   };
-
-  // A side that is done firing cannot fire again this combat phase
-  const sideDone = game.combat_done[ship.side];
 
   // Check if ship has any loaded broadsides
   const hasLoadedBroadsides =

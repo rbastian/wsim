@@ -278,6 +278,11 @@ export function GamePage() {
       urgent.push(`Advanced to Turn ${updatedGame.turn_number}.`);
     }
 
+    // When combat ends the combat controls unmount, so drop their arc, target and any arc request in flight
+    if (game?.phase === "combat" && updatedGame.phase !== "combat") {
+      handleClearArc();
+    }
+
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
       // The combat controls unmount, so drop their arc, target and any arc request in flight

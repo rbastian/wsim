@@ -363,6 +363,85 @@ describe("GamePage event log", () => {
     expect(within(shipPanel()).getByText("P1 is done firing")).toBeInTheDocument();
   });
 
+  // Port answers at once; starboard waits, so its arc request is still in flight when the side finishes
+  function mockArcWithLateStarboard() {
+    const arc = (hex: [number, number]) => ({
+      arc_hexes: [hex],
+      ships_in_arc: ["p2_frigate"],
+      valid_targets: ["p2_frigate"],
+      closest_distance: 2,
+    });
+    const late: { resolve: (() => void) | null } = { resolve: null };
+    mockedApi.getBroadsideArc.mockImplementation((_gameId, _shipId, broadside) =>
+      broadside === "L"
+        ? Promise.resolve(arc([5, 3]))
+        : new Promise((resolve) => (late.resolve = () => resolve(arc([5, 4]))))
+    );
+    return late;
+  }
+
+  function expectNoArcOnMap(container: HTMLElement) {
+    // Arc hexes are drawn with a combat red border, and valid targets pulse their stroke
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]')).toHaveLength(0);
+    expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
+  }
+
+  it("clears the selected broadside, target and arc when that side finishes first", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({ phase: "combat" });
+    const late = mockArcWithLateStarboard();
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.finishCombat.mockResolvedValue({
+      state: { ...before, combat_done: { P1: true, P2: false } },
+      events: [],
+    });
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    // Another arc request is still in flight when the side finishes
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
+    expect(late.resolve).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
+    await act(async () => late.resolve?.());
+
+    const panel = shipPanel();
+    expect(await within(panel).findByText("P1 is done firing")).toBeInTheDocument();
+    for (const radio of within(panel).getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+    }
+    expect(within(panel).queryByRole("button", { name: /^Target / })).toBeNull();
+    expect(within(panel).queryByRole("radiogroup", { name: "Select aim point" })).toBeNull();
+    expectNoArcOnMap(container);
+  });
+
+  it("clears the broadside arc and target when the selected side finishes last", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({ phase: "combat", combat_done: { P1: false, P2: true } });
+    const late = mockArcWithLateStarboard();
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.finishCombat.mockResolvedValue({
+      state: { ...before, phase: "reload", combat_done: { P1: true, P2: true } },
+      events: [],
+    });
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
+    expect(late.resolve).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
+    await act(async () => late.resolve?.());
+
+    await waitFor(() => expect(within(shipPanel()).queryByRole("radio")).toBeNull());
+    expect(screen.queryByRole("button", { name: /done firing/i })).toBeNull();
+    expectNoArcOnMap(container);
+  });
+
   it("collapses and expands with a named button", async () => {
     const user = userEvent.setup();
     mockedApi.getGame.mockResolvedValue(makeGame({ event_log: twoTurnLog() }));
