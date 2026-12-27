@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 from wsim_api.main import app
 from wsim_api.store import get_game_store
+from wsim_core.engine.collision import CollisionRecord
+from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, GamePhase
 from wsim_core.models.hex import HexCoord
 
@@ -1729,3 +1731,118 @@ class TestStruckShipOrders:
         assert response.json()["both_ready"] is True
         response = client.post(f"/games/{game_id}/turns/2/resolve/movement")
         assert response.status_code == 200
+
+
+def place_ship(game_id: str, ship_id: str, bow: tuple[int, int], facing: Facing) -> None:
+    """Move a ship in the stored game to a new bow hex and facing."""
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    bow_hex = HexCoord(col=bow[0], row=bow[1])
+    game.ships[ship_id] = game.ships[ship_id].model_copy(
+        update={
+            "bow_hex": bow_hex,
+            "stern_hex": calculate_stern_from_bow(bow_hex, facing),
+            "facing": facing,
+        }
+    )
+    store.update_game(game)
+
+
+def resolve_frigate_movement(game_id: str, turn: int, p1_move: str, p2_move: str) -> dict:
+    """Submit one order per frigate, resolve movement, and return the response data."""
+    for side, ship_id, move in (("P1", "p1_frigate_1", p1_move), ("P2", "p2_frigate_1", p2_move)):
+        response = client.post(
+            f"/games/{game_id}/turns/{turn}/orders",
+            json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": move}]},
+        )
+        assert response.status_code == 200
+    response = client.post(f"/games/{game_id}/turns/{turn}/resolve/movement")
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+class TestStepMovementCollisions:
+    """Movement resolves collisions at the step where they happen."""
+
+    def resolve_head_on(self) -> dict:
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+        # Bows 3 hexes apart on one column, sailing at each other.
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.S)
+        place_ship(game_id, "p2_frigate_1", (10, 13), Facing.N)
+        return resolve_frigate_movement(game_id, 1, "3", "3")
+
+    def test_head_on_logs_one_held_collision_and_one_fouling_check(self) -> None:
+        data = self.resolve_head_on()
+        events = data["events"]
+
+        collisions = [e for e in events if e["event_type"] == "collision"]
+        assert len(collisions) == 1
+        assert collisions[0]["metadata"]["rule"] == "held"
+        assert collisions[0]["metadata"]["reverted_ship_ids"] == ["p1_frigate_1", "p2_frigate_1"]
+        assert len([e for e in events if e["event_type"] == "fouling_check"]) == 1
+
+        ships = data["state"]["ships"]
+        assert ships["p1_frigate_1"]["bow_hex"] == {"col": 10, "row": 11}
+        assert ships["p2_frigate_1"]["bow_hex"] == {"col": 10, "row": 12}
+
+    def test_collision_and_movement_events_carry_the_record_and_executed_movement(self) -> None:
+        data = self.resolve_head_on()
+        events = data["events"]
+        ships = data["state"]["ships"]
+
+        collision = next(e for e in events if e["event_type"] == "collision")
+        assert set(collision["metadata"]) == set(CollisionRecord.model_fields)
+        assert collision["metadata"]["step"] == 2
+        assert collision["metadata"]["ship_ids"] == ["p1_frigate_1", "p2_frigate_1"]
+        assert collision["metadata"]["hexes"] == [{"col": 10, "row": 11}, {"col": 10, "row": 12}]
+        assert collision["metadata"]["rolls"] == {}
+        for ship in ships.values():
+            assert ship["name"] in collision["summary"]
+        assert "step 2" in collision["summary"]
+        assert "(10, 11)" in collision["summary"]
+
+        movements = [e for e in events if e["event_type"] == "movement"]
+        assert len(movements) == 2
+        for event in movements:
+            assert event["metadata"]["movement_string"] == "3"
+            assert event["metadata"]["executed_movement"] == "1"
+            assert event["summary"].endswith("executed movement: 1")
+
+
+class TestDriftIntoShip:
+    """Drift that would overlap another ship is blocked, so the next turn resolves."""
+
+    def test_blocked_drift_keeps_next_turn_movement_resolving(self) -> None:
+        game_id = create_test_game()["game_id"]
+        # Wind from SW blows NE: p1's drift would put its bow on p2's bow.
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
+        place_ship(game_id, "p2_frigate_1", (11, 9), Facing.N)
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        assert game.wind_direction.value == "SW"
+        game.ships["p1_frigate_1"] = game.ships["p1_frigate_1"].model_copy(
+            update={"turns_without_bow_advance": 1}
+        )
+        store.update_game(game)
+
+        data = resolve_frigate_movement(game_id, 1, "0", "0")
+        blocked = [e for e in data["events"] if e["event_type"] == "drift_blocked"]
+        assert len(blocked) == 1
+        assert blocked[0]["metadata"]["reason"] == "occupied"
+        assert blocked[0]["metadata"]["blocking_ship_ids"] == ["p2_frigate_1"]
+        p1 = data["state"]["ships"]["p1_frigate_1"]
+        assert p1["bow_hex"] == {"col": 10, "row": 10}
+        assert p1["turns_without_bow_advance"] == 2
+
+        assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+        assert client.post(f"/games/{game_id}/turns/1/advance").status_code == 200
+
+        data = resolve_frigate_movement(game_id, 2, "0", "1")
+        ships = data["state"]["ships"].values()
+        hexes = [(s["bow_hex"]["col"], s["bow_hex"]["row"]) for s in ships] + [
+            (s["stern_hex"]["col"], s["stern_hex"]["row"]) for s in ships
+        ]
+        assert len(hexes) == len(set(hexes))

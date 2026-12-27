@@ -1,15 +1,20 @@
 """Movement execution engine for simultaneous ship movement.
 
-This module executes parsed movement actions step-by-step for all ships
-simultaneously, handling hex geometry, position updates, and movement tracking.
+This module executes parsed movement actions one step at a time for all ships
+simultaneously (a turn or one hex forward is a step), resolving collisions at
+the step where they happen, and tracks hex geometry and movement.
 """
+
+from itertools import count, groupby
 
 from pydantic import BaseModel, Field
 
 from ..models.common import Facing
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .movement_parser import MovementAction, MovementActionType, ParsedMovement
+from .collision import CollisionRecord, detect_hex_occupancy, resolve_step_collisions
+from .movement_parser import MovementActionType, ParsedMovement
+from .rng import RNG, create_rng
 
 
 class MovementExecutionError(Exception):
@@ -18,36 +23,20 @@ class MovementExecutionError(Exception):
     pass
 
 
-class ShipMovementState(BaseModel):
-    """Tracks the movement state for a single ship during execution."""
-
-    ship_id: str = Field(description="Ship identifier")
-    parsed_movement: ParsedMovement = Field(description="Parsed movement for this ship")
-    current_action_index: int = Field(default=0, ge=0, description="Current action being executed")
-    hexes_moved_forward: int = Field(default=0, ge=0, description="Total hexes moved forward")
-    bow_advanced: bool = Field(default=False, description="Whether bow hex changed this turn")
-    completed: bool = Field(default=False, description="Whether all actions are complete")
-
-    def get_next_action(self) -> MovementAction | None:
-        """Get the next action to execute, or None if completed."""
-        if self.current_action_index >= len(self.parsed_movement.actions):
-            return None
-        return self.parsed_movement.actions[self.current_action_index]
-
-    def advance_action(self) -> None:
-        """Move to the next action in the sequence."""
-        self.current_action_index += 1
-        if self.current_action_index >= len(self.parsed_movement.actions):
-            self.completed = True
-
-
 class MovementExecutionResult(BaseModel):
     """Result of executing movement for all ships."""
 
     ships_moved: dict[str, bool] = Field(
         description="Map of ship_id to whether bow advanced this turn"
     )
-    total_actions_executed: int = Field(default=0, ge=0, description="Total actions executed")
+    total_actions_executed: int = Field(default=0, ge=0, description="Total steps taken")
+    collisions: list[CollisionRecord] = Field(
+        default_factory=list, description="Collisions in the order they were resolved"
+    )
+    executed_movements: dict[str, str] = Field(
+        default_factory=dict,
+        description="Map of ship_id to the steps it kept, in movement notation",
+    )
 
 
 # Hex geometry constants and utilities
@@ -200,7 +189,7 @@ def execute_ship_turn(
     )
     if new_stern is None:
         raise MovementExecutionError(
-            f"Ship {ship.id} turn would go out of bounds: "
+            f"Ship {ship.name} turn would go out of bounds: "
             f"turning to {new_facing.value} at ({ship.bow_hex.col}, {ship.bow_hex.row}) "
             f"puts the stern off the map, map size ({map_width}, {map_height})"
         )
@@ -234,7 +223,7 @@ def execute_ship_forward_movement(
         next_bow = get_adjacent_hex_on_map(new_bow, ship.facing, map_width, map_height)
         if next_bow is None:
             raise MovementExecutionError(
-                f"Ship {ship.id} movement would go out of bounds: "
+                f"Ship {ship.name} movement would go out of bounds: "
                 f"step {ship.facing.value} from ({new_bow.col}, {new_bow.row}), "
                 f"map size ({map_width}, {map_height})"
             )
@@ -246,102 +235,126 @@ def execute_ship_forward_movement(
     return ship.model_copy(update={"bow_hex": new_bow, "stern_hex": new_stern})
 
 
+def _expand_steps(parsed_movement: ParsedMovement) -> list[MovementActionType]:
+    """Split parsed actions into unit steps: a turn, or one hex forward."""
+    steps: list[MovementActionType] = []
+    for action in parsed_movement.actions:
+        if action.action_type == MovementActionType.MOVE_FORWARD:
+            steps.extend([MovementActionType.MOVE_FORWARD] * action.distance)
+        elif action.action_type != MovementActionType.NO_MOVEMENT:
+            steps.append(action.action_type)
+    return steps
+
+
+def _steps_to_notation(steps: list[MovementActionType]) -> str:
+    """Write unit steps back in movement notation ('0' when there are none)."""
+    notation = ""
+    for step, group in groupby(steps):
+        count = len(list(group))
+        if step == MovementActionType.MOVE_FORWARD:
+            # A notation digit is at most 9 hexes.
+            notation += "9" * (count // 9) + (str(count % 9) if count % 9 else "")
+        else:
+            notation += ("L" if step == MovementActionType.TURN_LEFT else "R") * count
+    return notation or "0"
+
+
+def _take_step(
+    ship: Ship, step: MovementActionType, hexes_moved: int, map_width: int, map_height: int
+) -> Ship:
+    """Take one unit step, checking the movement allowance and the map edges."""
+    if step != MovementActionType.MOVE_FORWARD:
+        return execute_ship_turn(ship, step, map_width, map_height)
+    if hexes_moved + 1 > ship.battle_sail_speed:
+        raise MovementExecutionError(
+            f"Ship {ship.name} movement exceeds battle sail speed: "
+            f"attempted {hexes_moved + 1} hexes, allowed {ship.battle_sail_speed}"
+        )
+    return execute_ship_forward_movement(ship, 1, map_width, map_height)
+
+
 def execute_simultaneous_movement(
     ships: dict[str, Ship],
     movements: dict[str, ParsedMovement],
     map_width: int,
     map_height: int,
+    rng: RNG | None = None,
 ) -> tuple[dict[str, Ship], MovementExecutionResult]:
-    """Execute simultaneous movement for all ships.
+    """Execute simultaneous movement for all ships, one step at a time.
 
-    Processes all ship movements step-by-step in parallel. Each step, all ships
-    execute their next action simultaneously before moving to the next step.
+    Each turn (L or R) is one step, and a forward move of n hexes is n steps.
+    Step k is taken by every ship that has a k-th step, at the same time. Ships
+    without orders, or with fewer steps, stay put but still occupy their hexes.
+    After each step, collisions are resolved (see resolve_step_collisions), and
+    every ship in a collision takes no further steps this turn. Map edges and the
+    movement allowance are checked only for steps a ship takes.
 
     Args:
         ships: Dictionary of all ships by ship_id
         movements: Dictionary of parsed movements by ship_id
         map_width: Map width for bounds checking
         map_height: Map height for bounds checking
+        rng: Random number generator for collision die rolls (None creates one)
 
     Returns:
         Tuple of (updated ships dict, execution result)
 
     Raises:
-        MovementExecutionError: If any ship's movement is invalid
+        MovementExecutionError: If any ship's movement is invalid, or two ships
+            share a hex before movement starts
     """
-    # Initialize movement state for each ship
-    movement_states: dict[str, ShipMovementState] = {}
-    for ship_id, parsed_movement in movements.items():
+    for ship_id in movements:
         if ship_id not in ships:
             raise MovementExecutionError(f"Ship {ship_id} not found in game")
 
-        movement_states[ship_id] = ShipMovementState(
-            ship_id=ship_id, parsed_movement=parsed_movement
-        )
+    for ship_ids in detect_hex_occupancy(ships).values():
+        if len(ship_ids) > 1:
+            names = " and ".join(ships[ship_id].name for ship_id in sorted(ship_ids))
+            raise MovementExecutionError(f"Ships {names} share a hex before movement")
 
-    # Create working copy of ships
-    updated_ships = {ship_id: ship.model_copy(deep=True) for ship_id, ship in ships.items()}
+    if rng is None:
+        rng = create_rng()
 
-    total_actions = 0
+    plans = {ship_id: _expand_steps(parsed) for ship_id, parsed in movements.items()}
+    kept_steps: dict[str, list[MovementActionType]] = {ship_id: [] for ship_id in movements}
+    hexes_moved = dict.fromkeys(movements, 0)
+    stopped: set[str] = set()
+    collisions: list[CollisionRecord] = []
+    current = {ship_id: ship.model_copy(deep=True) for ship_id, ship in ships.items()}
 
-    # Execute movement step-by-step until all ships complete
-    while not all(state.completed for state in movement_states.values()):
-        # Process each ship's next action
-        for ship_id, state in movement_states.items():
-            if state.completed:
-                continue
+    for step in count(1):
+        movers = {
+            ship_id: plan[step - 1]
+            for ship_id, plan in plans.items()
+            if len(plan) >= step and ship_id not in stopped
+        }
+        if not movers:
+            break
 
-            action = state.get_next_action()
-            if action is None:
-                state.completed = True
-                continue
+        after = dict(current)
+        for ship_id, action in movers.items():
+            after[ship_id] = _take_step(
+                current[ship_id], action, hexes_moved[ship_id], map_width, map_height
+            )
+        turning = {s for s, action in movers.items() if action != MovementActionType.MOVE_FORWARD}
+        current, records = resolve_step_collisions(step, current, after, turning, rng)
 
-            ship = updated_ships[ship_id]
+        collisions.extend(records)
+        reverted = {ship_id for record in records for ship_id in record.reverted_ship_ids}
+        stopped.update(ship_id for record in records for ship_id in record.ship_ids)
+        for ship_id, action in movers.items():
+            if ship_id not in reverted:
+                kept_steps[ship_id].append(action)
+                if action == MovementActionType.MOVE_FORWARD:
+                    hexes_moved[ship_id] += 1
 
-            # Execute the action based on type
-            if action.action_type == MovementActionType.NO_MOVEMENT:
-                # No movement - mark complete
-                state.completed = True
+    result = MovementExecutionResult(
+        ships_moved={ship_id: hexes_moved[ship_id] > 0 for ship_id in movements},
+        total_actions_executed=sum(len(kept) for kept in kept_steps.values()),
+        collisions=collisions,
+        executed_movements={
+            ship_id: _steps_to_notation(kept) for ship_id, kept in kept_steps.items()
+        },
+    )
 
-            elif action.action_type in (
-                MovementActionType.TURN_LEFT,
-                MovementActionType.TURN_RIGHT,
-            ):
-                # Execute turn
-                updated_ships[ship_id] = execute_ship_turn(
-                    ship, action.action_type, map_width, map_height
-                )
-                state.advance_action()
-                total_actions += 1
-
-            elif action.action_type == MovementActionType.MOVE_FORWARD:
-                # Validate movement allowance before executing
-                new_distance = state.hexes_moved_forward + action.distance
-                if new_distance > ship.battle_sail_speed:
-                    raise MovementExecutionError(
-                        f"Ship {ship_id} movement exceeds battle sail speed: "
-                        f"attempted {new_distance} hexes, allowed {ship.battle_sail_speed}"
-                    )
-
-                # Track original bow position
-                original_bow = ship.bow_hex
-
-                # Execute forward movement
-                updated_ships[ship_id] = execute_ship_forward_movement(
-                    ship, action.distance, map_width, map_height
-                )
-
-                # Check if bow advanced
-                if updated_ships[ship_id].bow_hex != original_bow:
-                    state.bow_advanced = True
-
-                state.hexes_moved_forward += action.distance
-                state.advance_action()
-                total_actions += 1
-
-    # Build result
-    ships_moved = {ship_id: state.bow_advanced for ship_id, state in movement_states.items()}
-
-    result = MovementExecutionResult(ships_moved=ships_moved, total_actions_executed=total_actions)
-
-    return updated_ships, result
+    return current, result

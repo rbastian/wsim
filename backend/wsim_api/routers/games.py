@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from wsim_core.engine.arc import get_broadside_arc_hexes
-from wsim_core.engine.collision import detect_and_resolve_collisions
+from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import (
     HitTables,
     apply_damage,
@@ -15,6 +15,7 @@ from wsim_core.engine.combat import (
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
+from wsim_core.engine.fouling import check_and_apply_fouling
 from wsim_core.engine.movement_executor import (
     MovementExecutionError,
     execute_simultaneous_movement,
@@ -33,6 +34,7 @@ from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
 from wsim_core.models.game import Game
 from wsim_core.models.orders import ShipOrders, TurnOrders
+from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
     ScenarioLoadError,
     initialize_game_from_scenario,
@@ -414,6 +416,33 @@ class ResolveMovementResponse(BaseModel):
     events: list[EventLogEntry] = Field(description="Event log entries for movement phase")
 
 
+def create_collision_event(
+    record: CollisionRecord, ships: dict[str, Ship], turn_number: int
+) -> EventLogEntry:
+    """Build the event log entry for one collision record."""
+
+    def names(ship_ids: list[str]) -> str:
+        return " and ".join(ships[ship_id].name for ship_id in ship_ids)
+
+    where = ", ".join(f"({h.col}, {h.row})" for h in record.hexes)
+    outcome = []
+    if record.staying_ship_ids:
+        outcome.append(f"{names(record.staying_ship_ids)} stays")
+    if record.reverted_ship_ids:
+        outcome.append(f"{names(record.reverted_ship_ids)} moves back")
+    return EventLogEntry(
+        turn_number=turn_number,
+        phase=GamePhase.MOVEMENT,
+        event_type="collision",
+        summary=(
+            f"Collision at step {record.step} between {names(record.ship_ids)} at {where}: "
+            f"{'; '.join(outcome)} ({record.rule.replace('_', ' ')}). "
+            f"Voluntary movement ends for both ships."
+        ),
+        metadata=record.model_dump(mode="json"),
+    )
+
+
 @router.post("/{game_id}/turns/{turn}/resolve/movement", response_model=ResolveMovementResponse)
 async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     """Resolve simultaneous movement for all ships.
@@ -489,14 +518,14 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             detail=f"Invalid movement orders: {e}",
         ) from e
 
-    # Execute simultaneous movement
-    ships_before = game.ships.copy()
+    # Execute simultaneous movement step by step, resolving collisions as they happen
     try:
         updated_ships, movement_result = execute_simultaneous_movement(
             ships=game.ships,
             movements=parsed_movements,
             map_width=game.map_width,
             map_height=game.map_height,
+            rng=rng,
         )
     except MovementExecutionError as e:
         raise HTTPException(
@@ -519,12 +548,13 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
                 event_type="movement",
                 summary=(
                     f"Ship {ship.name} executed movement: "
-                    f"{parsed_movements[ship_id].original_notation}"
+                    f"{movement_result.executed_movements[ship_id]}"
                 ),
                 metadata={
                     "ship_id": ship_id,
                     "ship_name": ship.name,
                     "movement_string": parsed_movements[ship_id].original_notation,
+                    "executed_movement": movement_result.executed_movements[ship_id],
                     "bow_advanced": bow_advanced,
                     "final_position": {
                         "bow": {"col": ship.bow_hex.col, "row": ship.bow_hex.row},
@@ -535,14 +565,14 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             )
         )
 
-    # Detect and resolve collisions
-    resolved_ships, collision_result = detect_and_resolve_collisions(
-        ships_before=ships_before,
-        ships_after=updated_ships,
-        rng=rng,
-        turn_number=turn,
-    )
-    all_events.extend(collision_result.events)
+    # Log each collision, then check the pair for fouling
+    resolved_ships = updated_ships
+    for record in movement_result.collisions:
+        all_events.append(create_collision_event(record, resolved_ships, turn))
+        resolved_ships, fouling_result = check_and_apply_fouling(
+            ship_ids=record.ship_ids, ships=resolved_ships, rng=rng, turn_number=turn
+        )
+        all_events.extend(fouling_result.events)
 
     # Update drift tracking and apply drift
     drifted_ships, drift_result = check_and_apply_drift(
