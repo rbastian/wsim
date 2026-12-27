@@ -21,6 +21,12 @@ from wsim_api.store import get_game_store
 client = TestClient(app)
 
 
+def end_combat(game_id: str, turn: int):
+    """Mark both sides done firing, which ends combat; return the second response."""
+    client.post(f"/games/{game_id}/turns/{turn}/combat/done", json={"side": "P1"})
+    return client.post(f"/games/{game_id}/turns/{turn}/combat/done", json={"side": "P2"})
+
+
 @pytest.fixture(autouse=True)
 def reset_game_store() -> None:
     """Reset game store before each test."""
@@ -174,29 +180,22 @@ class TestScenario1FrigateDuel:
                 assert fire_response_p2.status_code == 200
                 fired = True
 
-            # Check if game ended after combat
-            game_response = client.get(f"/games/{game_id}")
-            game_state = game_response.json()
-            if game_state["game_ended"]:
-                assert game_state["winner"] is not None
-                break
-
-            # Reload
-            reload_response = client.post(f"/games/{game_id}/turns/{turn_num}/resolve/reload")
+            # End combat: damage lands, then broadsides reload
+            reload_response = end_combat(game_id, turn_num)
             assert reload_response.status_code == 200
             reload_state = reload_response.json()["state"]
             assert reload_state["phase"] == "reload"
+
+            # Check if game ended when combat ended (a strike, or the turn limit)
+            if reload_state["game_ended"]:
+                assert reload_state["event_log"][-1]["event_type"] == "game_end"
+                break
 
             # Reload events appear only on turns where a ship fired
             reload_events = [
                 e for e in reload_response.json()["events"] if e["event_type"] == "reload"
             ]
             assert bool(reload_events) == fired
-
-            # Check if game ended after reload (e.g., turn limit)
-            if reload_state["game_ended"]:
-                assert reload_state["winner"] is not None
-                break
 
             # Advance turn
             advance_response = client.post(f"/games/{game_id}/turns/{turn_num}/advance")
@@ -276,7 +275,7 @@ class TestScenario1FrigateDuel:
             assert ship["guns_R"] >= 0
 
         # Reload and advance
-        client.post(f"/games/{game_id}/turns/{turn_num}/resolve/reload")
+        end_combat(game_id, turn_num)
         advance_response = client.post(f"/games/{game_id}/turns/{turn_num}/advance")
         next_state = advance_response.json()["state"]
 
@@ -643,7 +642,7 @@ class TestVictoryConditions:
             client.post(f"/games/{game_id}/turns/{turn_num}/resolve/movement")
 
             # Reload
-            client.post(f"/games/{game_id}/turns/{turn_num}/resolve/reload")
+            end_combat(game_id, turn_num)
 
             # Check if game ended
             game_response = client.get(f"/games/{game_id}")

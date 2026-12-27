@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from wsim_api.main import app
+from wsim_api.routers.games import auto_submit_struck_sides
 from wsim_api.store import get_game_store
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import HitResult
@@ -562,22 +563,13 @@ class TestResolveReload:
 
         return game_id, game_state
 
-    def test_resolve_reload_success(self) -> None:
-        """Test successfully resolving reload phase."""
-        game_id, game_state = self.setup_reload_phase()
-
-        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["events"]) >= 0  # May have reload events
-
     def test_end_combat_without_firing_returns_no_reload_events(self) -> None:
         """Ending combat with no broadside fired logs no reload events."""
         game_id, game_state = self.setup_reload_phase()
         assert game_state["phase"] == "combat"
 
-        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
+        combat_done(game_id, "P1")
+        response = combat_done(game_id, "P2")
 
         assert response.status_code == 200
         data = response.json()
@@ -638,7 +630,7 @@ class TestAdvanceTurn:
         game_id, _ = self.setup_end_of_turn()
 
         # Resolve reload to get to RELOAD phase
-        client.post(f"/games/{game_id}/turns/1/resolve/reload")
+        end_combat(game_id, 1)
 
         response = client.post(f"/games/{game_id}/turns/1/advance")
 
@@ -976,110 +968,22 @@ class TestScenarioListErrorHandling:
 class TestVictoryConditionsDuringGameplay:
     """Tests for victory conditions triggered during combat and reload phases."""
 
-    def test_victory_triggered_during_combat_phase(self) -> None:
-        """Test that victory condition is checked and game ends during combat phase.
+    def test_victory_triggered_when_combat_ends(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ship that strikes from fire this phase ends the game when combat ends."""
+        game_id = frigates_in_combat()
+        stub_fire(monkeypatch, {"p1_frigate_1": (20, 0, 0)})
+        assert fire(game_id, "p1_frigate_1", "L", "p2_frigate_1").status_code == 200
+        assert client.get(f"/games/{game_id}").json()["game_ended"] is False
 
-        This test covers lines 694-699 in wsim_api/routers/games.py where
-        victory conditions are checked after combat resolution.
-        """
-        # Create a frigate duel game with "first_struck" victory condition
-        game_data = create_test_game()
-        game_id = game_data["game_id"]
-        game_state = game_data["state"]
+        combat_done(game_id, "P1")
+        game_state = combat_done(game_id, "P2").json()["state"]
 
-        # Submit orders and mark ready for both players
-        p1_orders = get_ship_orders(game_state, "P1")
-        p2_orders = get_ship_orders(game_state, "P2")
-
-        client.post(
-            f"/games/{game_id}/turns/1/orders",
-            json={"side": "P1", "orders": p1_orders},
-        )
-        client.post(
-            f"/games/{game_id}/turns/1/orders",
-            json={"side": "P2", "orders": p2_orders},
-        )
-        client.post(f"/games/{game_id}/turns/1/ready", json={"side": "P1"})
-        client.post(f"/games/{game_id}/turns/1/ready", json={"side": "P2"})
-
-        # Resolve movement to combat phase
-        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
-        assert response.status_code == 200
-        game_state = response.json()["state"]
-        assert game_state["phase"] == "combat"
-        assert game_state["game_ended"] is False
-
-        # Get ships for combat
-        p1_ships = [s for s in game_state["ships"].values() if s["side"] == "P1"]
-        p2_ships = [s for s in game_state["ships"].values() if s["side"] == "P2"]
-
-        # Fire broadsides repeatedly to cause a ship to strike
-        # We'll keep firing until we cause enough damage
-        # Increase attempts and fire from both sides to increase probability
-        max_attempts = 200  # Increased attempts
-        game_ended = False
-
-        for _attempt in range(max_attempts):
-            if game_ended:
-                break
-
-            # Alternate between P1 and P2 ships firing
-            for firing_ships, target_ships in [(p1_ships, p2_ships), (p2_ships, p1_ships)]:
-                if game_ended:
-                    break
-
-                # Refresh game state to get current ship status
-                current_state = client.get(f"/games/{game_id}").json()
-                if current_state["game_ended"]:
-                    game_ended = True
-                    game_state = current_state
-                    # Verify victory was handled correctly
-                    assert game_state["winner"] is not None
-                    assert game_state["phase"] == "combat"
-                    events = game_state["event_log"]
-                    victory_events = [e for e in events if e["event_type"] == "game_end"]
-                    assert len(victory_events) >= 1
-                    victory_event = victory_events[-1]
-                    assert victory_event["metadata"]["winner"] == game_state["winner"]
-                    assert "struck" in victory_event["summary"].lower()
-                    break
-
-                # Try firing from first ship
-                for broadside in ["L", "R"]:
-                    response = client.post(
-                        f"/games/{game_id}/turns/1/combat/fire",
-                        json={
-                            "ship_id": firing_ships[0]["id"],
-                            "broadside": broadside,
-                            "target_ship_id": target_ships[0]["id"],
-                            "aim": "hull",
-                        },
-                    )
-
-                    if response.status_code == 200:
-                        result = response.json()
-                        game_state = result["state"]
-
-                        # Check if victory was triggered
-                        if game_state["game_ended"]:
-                            game_ended = True
-                            assert game_state["winner"] is not None
-                            assert game_state["phase"] == "combat"
-
-                            # Verify victory event was added to event log
-                            events = game_state["event_log"]
-                            victory_events = [e for e in events if e["event_type"] == "game_end"]
-                            assert len(victory_events) >= 1
-                            victory_event = victory_events[-1]
-                            assert victory_event["metadata"]["winner"] == game_state["winner"]
-                            assert "struck" in victory_event["summary"].lower()
-                            break
-
-        # Note: Due to the probabilistic nature of combat, we may or may not trigger
-        # a victory condition in the limited attempts. The key is that the victory check
-        # code path at lines 694-699 gets exercised during combat.
-        # If victory was triggered, we've verified it was handled correctly above.
-        # The full victory condition testing is covered in E2E tests.
+        assert game_state["game_ended"] is True
+        assert game_state["winner"] == "P1"
+        victory_event = game_state["event_log"][-1]
+        assert victory_event["event_type"] == "game_end"
+        assert victory_event["metadata"]["winner"] == "P1"
+        assert "struck" in victory_event["summary"].lower()
 
     def test_victory_by_turn_limit_during_reload_phase(self) -> None:
         """Test that victory condition is checked at turn limit during reload phase.
@@ -1117,8 +1021,9 @@ class TestVictoryConditionsDuringGameplay:
         # Resolve movement
         client.post(f"/games/{game_id}/turns/1/resolve/movement")
 
-        # Resolve reload - this exercises the victory check code at lines 870-876
-        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
+        # End combat - this exercises the victory check after reload
+        combat_done(game_id, "P1")
+        response = combat_done(game_id, "P2")
         assert response.status_code == 200
 
         reload_state = response.json()["state"]
@@ -1130,108 +1035,24 @@ class TestVictoryConditionsDuringGameplay:
         # But the victory check code has been executed (providing code coverage)
         # The actual turn limit victory logic is tested in E2E tests
 
-    def test_victory_by_two_ships_struck_during_combat(self) -> None:
-        """Test victory when one side loses two ships during combat.
+    def test_victory_by_two_ships_struck_during_combat(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A side that loses its second ship this phase loses when combat ends."""
+        game_id = frigates_in_combat("mvp_two_ship_line_battle_v1")
+        set_struck(game_id, "p2_brig_1")
+        stub_fire(monkeypatch, {"p1_frigate_1": (20, 0, 0)})
+        assert fire(game_id, "p1_frigate_1", "L", "p2_frigate_1").status_code == 200
 
-        This tests the "first_side_struck_two_ships" victory condition
-        being triggered during combat phase.
-        """
-        # Create two-ship line battle game with "first_side_struck_two_ships"
-        response = client.post(
-            "/games",
-            json={"scenario_id": "mvp_two_ship_line_battle_v1"},
-        )
-        assert response.status_code == 201
-        game_data = response.json()
-        game_id = game_data["game_id"]
-        game_state = game_data["state"]
+        combat_done(game_id, "P1")
+        game_state = combat_done(game_id, "P2").json()["state"]
 
-        # Verify this scenario uses the right victory condition
         assert game_state["victory_condition"] == "first_side_struck_two_ships"
-
-        # Count ships per side
-        p1_ships = [s for s in game_state["ships"].values() if s["side"] == "P1"]
-        p2_ships = [s for s in game_state["ships"].values() if s["side"] == "P2"]
-        assert len(p1_ships) >= 2
-        assert len(p2_ships) >= 2
-
-        # Submit orders and get to combat phase
-        p1_orders = get_ship_orders(game_state, "P1")
-        p2_orders = get_ship_orders(game_state, "P2")
-
-        client.post(
-            f"/games/{game_id}/turns/1/orders",
-            json={"side": "P1", "orders": p1_orders},
-        )
-        client.post(
-            f"/games/{game_id}/turns/1/orders",
-            json={"side": "P2", "orders": p2_orders},
-        )
-        client.post(f"/games/{game_id}/turns/1/ready", json={"side": "P1"})
-        client.post(f"/games/{game_id}/turns/1/ready", json={"side": "P2"})
-        client.post(f"/games/{game_id}/turns/1/resolve/movement")
-
-        # Fire broadsides to try to strike two ships
-        # This is probabilistic, so we'll try many times
-        max_attempts = 100
-        game_ended = False
-
-        for _ in range(max_attempts):
-            if game_ended:
-                break
-
-            current_state = client.get(f"/games/{game_id}").json()
-            if current_state["game_ended"]:
-                game_ended = True
-                break
-
-            # Try firing from various ships
-            p1_ships_current = [s for s in current_state["ships"].values() if s["side"] == "P1"]
-            p2_ships_current = [s for s in current_state["ships"].values() if s["side"] == "P2"]
-
-            # Fire from P1 ships at P2 ships
-            for p1_ship in p1_ships_current:
-                if game_ended:
-                    break
-                for broadside in ["L", "R"]:
-                    if game_ended:
-                        break
-                    for p2_ship in p2_ships_current:
-                        response = client.post(
-                            f"/games/{game_id}/turns/1/combat/fire",
-                            json={
-                                "ship_id": p1_ship["id"],
-                                "broadside": broadside,
-                                "target_ship_id": p2_ship["id"],
-                                "aim": "hull",
-                            },
-                        )
-
-                        if response.status_code == 200:
-                            result = response.json()
-                            if result["state"]["game_ended"]:
-                                game_ended = True
-                                game_state = result["state"]
-
-                                # Verify victory condition
-                                assert game_state["winner"] is not None
-                                assert game_state["phase"] == "combat"
-
-                                # Check victory event
-                                victory_events = [
-                                    e
-                                    for e in game_state["event_log"]
-                                    if e["event_type"] == "game_end"
-                                ]
-                                assert len(victory_events) >= 1
-                                victory_event = victory_events[-1]
-                                assert "two ships" in victory_event["summary"].lower()
-                                break
-
-        # Note: This test may not always trigger the condition due to randomness,
-        # but it exercises the code path when it does
-        if game_ended:
-            print("Successfully triggered two-ships victory condition")
+        assert game_state["game_ended"] is True
+        assert game_state["winner"] == "P1"
+        victory_event = game_state["event_log"][-1]
+        assert victory_event["event_type"] == "game_end"
+        assert "two ships" in victory_event["summary"].lower()
 
     def test_no_victory_when_conditions_not_met(self) -> None:
         """Test that game continues when victory conditions are not met.
@@ -1283,7 +1104,7 @@ class TestVictoryConditionsDuringGameplay:
             pass
 
         # Resolve reload phase
-        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
+        response = end_combat(game_id, 1)
         assert response.status_code == 200
         reload_state = response.json()["state"]
 
@@ -1707,7 +1528,7 @@ class TestStruckShipOrders:
 
         set_struck(game_id, "p2_sloop_1", "p2_sloop_2")
 
-        assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+        assert end_combat(game_id, 1).status_code == 200
         response = client.post(f"/games/{game_id}/turns/1/advance")
         assert response.status_code == 200
         p2_orders = response.json()["state"]["p2_orders"]
@@ -1852,7 +1673,7 @@ class TestDriftIntoShip:
         assert p1["bow_hex"] == {"col": 10, "row": 10}
         assert p1["turns_without_bow_advance"] == 2
 
-        assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+        assert end_combat(game_id, 1).status_code == 200
         assert client.post(f"/games/{game_id}/turns/1/advance").status_code == 200
 
         data = resolve_frigate_movement(game_id, 2, "0", "1")
@@ -1972,7 +1793,7 @@ class TestFoulingDuringMovement:
 
     def end_turn(self, game_id: str, turn: int) -> None:
         """End the turn, then end the next turn's Unfouling Phase with no attempt."""
-        assert client.post(f"/games/{game_id}/turns/{turn}/resolve/reload").status_code == 200
+        assert end_combat(game_id, turn).status_code == 200
         assert client.post(f"/games/{game_id}/turns/{turn}/advance").status_code == 200
         for side in ("P1", "P2"):
             response = client.post(
@@ -2044,7 +1865,7 @@ def game_in_unfouling(
     for ship_a, ship_b in pairs:
         set_fouled(game_id, ship_a, ship_b)
     set_struck(game_id, *struck)
-    assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+    assert end_combat(game_id, 1).status_code == 200
     response = client.post(f"/games/{game_id}/turns/1/advance")
     assert response.status_code == 200
     return game_id, response.json()["state"]
@@ -2094,7 +1915,7 @@ class TestUnfoulingPhase:
         assert unfouling_done(game_id, "P1").status_code == 200
         assert unfouling_done(game_id, "P2").status_code == 200
         resolve_frigate_movement(game_id, 2, "0", "0")
-        assert client.post(f"/games/{game_id}/turns/2/resolve/reload").status_code == 200
+        assert end_combat(game_id, 2).status_code == 200
 
         response = client.post(f"/games/{game_id}/turns/2/advance")
 
@@ -2229,7 +2050,7 @@ class TestUnfoulingPhase:
         place_ship(game_id, "p2_frigate_1", (10, 11), Facing.N)
         data = resolve_frigate_movement(game_id, 1, "1", "1")
         assert data["state"]["ships"]["p1_frigate_1"]["fouled_with"] == {"p2_frigate_1": 1}
-        assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+        assert end_combat(game_id, 1).status_code == 200
         response = client.post(f"/games/{game_id}/turns/1/advance")
         assert response.json()["state"]["phase"] == "unfouling"
 
@@ -2424,20 +2245,12 @@ class TestUnfoulingDone:
 
 
 class TestBroadsideFireLog:
-    """The broadside_fire event says what the target actually lost."""
+    """The broadside_fire event gives the rolled losses, which land at the end of combat."""
 
     @pytest.fixture
     def game_id(self) -> str:
         """A game in the combat phase with FS Vengeur in HMS Swift's left broadside arc."""
-        game_id = create_test_game()["game_id"]
-        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
-        place_ship(game_id, "p2_frigate_1", (8, 10), Facing.N)
-        store = get_game_store()
-        game = store.get_game(game_id)
-        assert game is not None
-        game.phase = GamePhase.COMBAT
-        store.update_game(game)
-        return game_id
+        return frigates_in_combat()
 
     def fire(
         self,
@@ -2448,70 +2261,42 @@ class TestBroadsideFireLog:
         crew_casualties: int = 0,
         gun_damage: int = 0,
     ) -> dict:
-        result = HitResult(
-            hits=hits,
-            crew_casualties=crew_casualties,
-            gun_damage=gun_damage,
-            range=2,
-            range_bracket="short",
-        )
-        monkeypatch.setattr("wsim_api.routers.games.resolve_broadside_fire", lambda **_: result)
-        response = client.post(
-            f"/games/{game_id}/turns/1/combat/fire",
-            json={
-                "ship_id": "p1_frigate_1",
-                "broadside": "L",
-                "target_ship_id": "p2_frigate_1",
-                "aim": aim,
-            },
-        )
+        stub_fire(monkeypatch, {"p1_frigate_1": (hits, crew_casualties, gun_damage)})
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1", aim)
         assert response.status_code == 200, response.json()
         return response.json()["events"][0]
 
-    def test_hull_broadside_lists_hull_and_crew_lost(
+    def test_hull_broadside_lists_rolled_hull_and_crew_at_end_of_combat(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
     ) -> None:
         event = self.fire(monkeypatch, game_id, "hull", hits=2, crew_casualties=2)
 
         assert event["summary"] == (
-            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): Hull -2, Crew -2"
+            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): "
+            "Hull -2, Crew -2 at end of combat"
         )
         metadata = event["metadata"]
-        assert metadata["hull_lost"] == 2
-        assert metadata["crew_lost"] == 2
-        assert metadata["rigging_lost"] == 0
-        assert metadata["guns_lost"] == 0
+        assert metadata["pending"] is True
+        assert metadata["aim"] == "hull"
         assert metadata["hits"] == 2
         assert metadata["crew_casualties"] == 2
+        assert metadata["gun_damage"] == 0
+        for key in ("hull_lost", "rigging_lost", "crew_lost", "guns_lost", "target_state_after"):
+            assert key not in metadata
 
-    def test_losses_are_capped_at_what_the_target_had(
-        self, monkeypatch: pytest.MonkeyPatch, game_id: str
-    ) -> None:
-        store = get_game_store()
-        game = store.get_game(game_id)
-        assert game is not None
-        game.ships["p2_frigate_1"].hull = 1
-        store.update_game(game)
-
-        event = self.fire(monkeypatch, game_id, "hull", hits=3)
-
-        assert event["metadata"]["hull_lost"] == 1
-        assert event["summary"].endswith("(aimed at hull): Hull -1")
-
-    def test_rigging_broadside_lists_rigging_lost(
+    def test_rigging_broadside_lists_rolled_rigging(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
     ) -> None:
         event = self.fire(monkeypatch, game_id, "rigging", hits=3)
 
-        assert event["summary"].endswith("(aimed at rigging): Rigging -3")
-        assert event["metadata"]["rigging_lost"] == 3
-        assert event["metadata"]["hull_lost"] == 0
+        assert event["summary"].endswith("(aimed at rigging): Rigging -3 at end of combat")
 
-    def test_guns_lost_are_listed_last(self, monkeypatch: pytest.MonkeyPatch, game_id: str) -> None:
+    def test_guns_are_listed_last(self, monkeypatch: pytest.MonkeyPatch, game_id: str) -> None:
         event = self.fire(monkeypatch, game_id, "hull", hits=1, crew_casualties=1, gun_damage=2)
 
-        assert event["summary"].endswith("(aimed at hull): Hull -1, Crew -1, Guns -2")
-        assert event["metadata"]["guns_lost"] == 2
+        assert event["summary"].endswith(
+            "(aimed at hull): Hull -1, Crew -1, Guns -2 at end of combat"
+        )
 
     def test_broadside_with_no_losses_says_no_damage(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
@@ -2519,8 +2304,306 @@ class TestBroadsideFireLog:
         event = self.fire(monkeypatch, game_id, "hull", hits=0)
 
         assert event["summary"] == (
-            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage"
+            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage at end of combat"
         )
-        metadata = event["metadata"]
-        losses = [metadata[k] for k in ("hull_lost", "rigging_lost", "crew_lost", "guns_lost")]
-        assert losses == [0, 0, 0, 0]
+
+    def test_damage_event_reports_losses_capped_at_what_the_target_had(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p2_frigate_1"].hull = 1
+        store.update_game(game)
+        event = self.fire(monkeypatch, game_id, "hull", hits=3)
+        assert event["summary"].endswith("(aimed at hull): Hull -3 at end of combat")
+
+        combat_done(game_id, "P1")
+        events = combat_done(game_id, "P2").json()["events"]
+
+        damage = [e for e in events if e["event_type"] == "damage_applied"]
+        assert len(damage) == 1
+        assert damage[0]["metadata"]["hull_lost"] == 1
+        assert damage[0]["summary"] == "FS Vengeur takes Hull -1 (from HMS Swift)"
+
+
+def frigates_in_combat(scenario_id: str = "mvp_frigate_duel_v1") -> str:
+    """A game in the combat phase with each frigate in the other's broadside arc.
+
+    FS Vengeur is in HMS Swift's left arc; HMS Swift is in FS Vengeur's right arc.
+    """
+    game_id = create_test_game(scenario_id)["game_id"]
+    place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
+    place_ship(game_id, "p2_frigate_1", (8, 10), Facing.N)
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    game.phase = GamePhase.COMBAT
+    store.update_game(game)
+    return game_id
+
+
+def stub_fire(monkeypatch: pytest.MonkeyPatch, rolls: dict[str, tuple[int, int, int]]) -> list:
+    """Make each ship's broadside roll the given (hits, crew casualties, gun damage).
+
+    Returns a list that records the firing ship as the roll saw it, one entry per fire.
+    """
+    seen: list = []
+
+    def roll(**kwargs: object) -> HitResult:
+        firing_ship = kwargs["firing_ship"]
+        seen.append(firing_ship.model_copy())  # type: ignore[attr-defined]
+        hits, crew, guns = rolls[firing_ship.id]  # type: ignore[attr-defined]
+        return HitResult(
+            hits=hits, crew_casualties=crew, gun_damage=guns, range=2, range_bracket="short"
+        )
+
+    monkeypatch.setattr("wsim_api.routers.games.resolve_broadside_fire", roll)
+    return seen
+
+
+def fire(game_id: str, ship_id: str, broadside: str, target_id: str, aim: str = "hull"):
+    return client.post(
+        f"/games/{game_id}/turns/1/combat/fire",
+        json={"ship_id": ship_id, "broadside": broadside, "target_ship_id": target_id, "aim": aim},
+    )
+
+
+def combat_done(game_id: str, side: str, turn: int = 1):
+    return client.post(f"/games/{game_id}/turns/{turn}/combat/done", json={"side": side})
+
+
+def auto_submit_stored_game(game_id: str) -> None:
+    """Submit empty orders for each side of the stored game whose ships have all struck."""
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    auto_submit_struck_sides(game)
+    store.update_game(game)
+
+
+def end_combat(game_id: str, turn: int = 1):
+    """Mark both sides done firing, which ends combat; return the second response."""
+    combat_done(game_id, "P1", turn)
+    return combat_done(game_id, "P2", turn)
+
+
+class TestSimultaneousFire:
+    """Fire within a combat phase is simultaneous: damage lands when both sides are done."""
+
+    def test_shot_lands_only_when_both_sides_are_done(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id = frigates_in_combat()
+        seen = stub_fire(monkeypatch, {"p1_frigate_1": (20, 0, 0), "p2_frigate_1": (1, 0, 0)})
+
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+        assert response.status_code == 200, response.json()
+        state = response.json()["state"]
+        vengeur = state["ships"]["p2_frigate_1"]
+        assert (vengeur["hull"], vengeur["struck"]) == (12, False)
+        assert state["game_ended"] is False
+        assert state["ships"]["p1_frigate_1"]["load_L"] == "E"
+        assert state["pending_broadsides"] == [
+            {
+                "firing_ship_id": "p1_frigate_1",
+                "broadside": "L",
+                "target_ship_id": "p2_frigate_1",
+                "aim": "hull",
+                "hits": 20,
+                "crew_casualties": 0,
+                "gun_damage": 0,
+                "range": 2,
+                "range_bracket": "short",
+            }
+        ]
+
+        response = fire(game_id, "p2_frigate_1", "R", "p1_frigate_1")
+        assert response.status_code == 200, response.json()
+        assert (seen[1].guns_R, seen[1].crew, seen[1].hull) == (10, 10, 12)
+
+        response = combat_done(game_id, "P1")
+        assert response.status_code == 200
+        assert response.json()["events"] == []
+        state = response.json()["state"]
+        assert state["phase"] == "combat"
+        assert state["combat_done"] == {"P1": True, "P2": False}
+        assert state["ships"]["p2_frigate_1"]["hull"] == 12
+
+        response = combat_done(game_id, "P2")
+        assert response.status_code == 200
+        state, events = response.json()["state"], response.json()["events"]
+        assert state["phase"] == "reload"
+        assert state["pending_broadsides"] == []
+        vengeur = state["ships"]["p2_frigate_1"]
+        assert (vengeur["hull"], vengeur["struck"]) == (0, True)
+        assert state["ships"]["p1_frigate_1"]["hull"] == 11
+        assert state["ships"]["p1_frigate_1"]["load_L"] == "R"  # reloaded
+        assert state["game_ended"] is True
+        assert state["winner"] == "P1"
+        types = [e["event_type"] for e in events]
+        assert types[:2] == ["damage_applied", "damage_applied"]
+        assert types[-1] == "game_end"
+        assert events[-1]["phase"] == "combat"
+        assert events[0]["metadata"]["target_ship_id"] == "p2_frigate_1"
+        assert events == state["event_log"][-len(events) :]
+
+    def test_two_broadsides_at_one_target_are_summed_and_capped_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id = create_test_game("mvp_two_ship_line_battle_v1")["game_id"]
+        place_ship(game_id, "p1_frigate_1", (10, 8), Facing.N)
+        place_ship(game_id, "p1_brig_1", (6, 8), Facing.N)
+        place_ship(game_id, "p2_frigate_1", (8, 8), Facing.N)
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.phase = GamePhase.COMBAT
+        game.ships["p2_frigate_1"].hull = 4
+        store.update_game(game)
+        stub_fire(monkeypatch, {"p1_frigate_1": (2, 1, 0), "p1_brig_1": (3, 1, 0)})
+
+        assert fire(game_id, "p1_frigate_1", "L", "p2_frigate_1").status_code == 200
+        assert fire(game_id, "p1_brig_1", "R", "p2_frigate_1").status_code == 200
+        combat_done(game_id, "P1")
+        events = combat_done(game_id, "P2").json()["events"]
+
+        damage = [e for e in events if e["event_type"] == "damage_applied"]
+        assert len(damage) == 1
+        assert damage[0]["summary"] == "FS Tempete takes Hull -4, Crew -2 (from HMS Arrow, HMS Kite)"
+        metadata = damage[0]["metadata"]
+        assert (metadata["hull_lost"], metadata["crew_lost"]) == (4, 2)
+        assert metadata["firing_ship_ids"] == ["p1_frigate_1", "p1_brig_1"]
+        assert metadata["target_state_after"]["struck"] is True
+
+    def test_both_sides_struck_in_one_phase_is_a_draw(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id = frigates_in_combat()
+        stub_fire(monkeypatch, {"p1_frigate_1": (20, 0, 0), "p2_frigate_1": (20, 0, 0)})
+        fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+        fire(game_id, "p2_frigate_1", "R", "p1_frigate_1")
+        combat_done(game_id, "P1")
+
+        response = combat_done(game_id, "P2")
+
+        state = response.json()["state"]
+        assert state["game_ended"] is True
+        assert state["winner"] is None
+        assert response.json()["events"][-1]["summary"] == "Both sides struck: draw"
+
+    def test_both_sides_losing_two_ships_in_one_phase_is_a_draw(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id = frigates_in_combat("mvp_two_ship_line_battle_v1")
+        set_struck(game_id, "p1_brig_1", "p2_brig_1")
+        stub_fire(monkeypatch, {"p1_frigate_1": (20, 0, 0), "p2_frigate_1": (20, 0, 0)})
+        fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+        fire(game_id, "p2_frigate_1", "R", "p1_frigate_1")
+        combat_done(game_id, "P1")
+
+        response = combat_done(game_id, "P2")
+
+        state = response.json()["state"]
+        assert state["game_ended"] is True
+        assert state["winner"] is None
+        assert response.json()["events"][-1]["summary"] == "Both sides lost two ships: draw"
+
+    def test_fire_after_side_is_done_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id = frigates_in_combat()
+        stub_fire(monkeypatch, {"p1_frigate_1": (1, 0, 0)})
+        combat_done(game_id, "P1")
+
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == "P1 is done firing"
+
+    def test_fire_in_an_ended_game_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id = frigates_in_combat()
+        stub_fire(monkeypatch, {"p1_frigate_1": (1, 0, 0)})
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.game_ended = True
+        game.winner = "P1"
+        store.update_game(game)
+
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == "The game has ended"
+
+    def test_done_twice_is_accepted_while_other_side_is_not_done(self) -> None:
+        game_id = frigates_in_combat()
+        first = combat_done(game_id, "P1")
+
+        second = combat_done(game_id, "P1")
+
+        assert second.status_code == 200
+        assert second.json()["events"] == []
+        assert second.json()["state"] == first.json()["state"]
+
+    def test_done_outside_combat_or_for_another_turn_is_refused(self) -> None:
+        game_id = frigates_in_combat()
+        response = combat_done(game_id, "P1", turn=2)
+        assert response.status_code == 400
+        assert "Turn mismatch" in response.json()["detail"]
+
+        combat_done(game_id, "P1")
+        combat_done(game_id, "P2")
+        response = combat_done(game_id, "P1")
+        assert response.status_code == 400
+        assert combat_done(game_id, "P3").status_code == 422
+
+    def test_resolve_reload_is_refused_until_both_sides_are_done(self) -> None:
+        game_id = frigates_in_combat()
+
+        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Both sides must be done firing"
+
+        combat_done(game_id, "P1")
+        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Both sides must be done firing"
+
+    def test_side_with_no_unstruck_ship_starts_combat_done(self) -> None:
+        game_id = create_test_game("mvp_two_ship_line_battle_v1")["game_id"]
+        set_struck(game_id, "p2_frigate_1", "p2_brig_1")
+        auto_submit_stored_game(game_id)
+        state = client.get(f"/games/{game_id}").json()
+        client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": "P1", "orders": get_ship_orders(state, "P1", "1")},
+        )
+
+        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
+
+        assert response.status_code == 200, response.json()
+        state = response.json()["state"]
+        assert state["phase"] == "combat"
+        assert state["combat_done"] == {"P1": False, "P2": True}
+
+    def test_combat_ends_at_once_when_both_sides_start_done(self) -> None:
+        game_id = create_test_game()["game_id"]
+        set_struck(game_id, "p1_frigate_1", "p2_frigate_1")
+        auto_submit_stored_game(game_id)
+
+        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
+
+        assert response.status_code == 200, response.json()
+        state = response.json()["state"]
+        assert state["phase"] == "reload"
+        assert state["combat_done"] == {"P1": True, "P2": True}
+        assert response.json()["events"] == state["event_log"][-len(response.json()["events"]) :]
+
+    def test_advance_turn_resets_combat_done(self) -> None:
+        game_id = frigates_in_combat()
+        combat_done(game_id, "P1")
+        combat_done(game_id, "P2")
+
+        response = client.post(f"/games/{game_id}/turns/1/advance")
+
+        assert response.status_code == 200
+        assert response.json()["state"]["combat_done"] == {"P1": False, "P2": False}

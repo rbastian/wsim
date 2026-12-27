@@ -13,7 +13,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from ..models.common import AimPoint, Broadside
+from ..models.common import AimPoint, Broadside, GamePhase
+from ..models.events import EventLogEntry
+from ..models.game import PendingBroadside
 from ..models.ship import Ship
 from .arc import hex_distance
 from .rng import RNG
@@ -333,30 +335,126 @@ def apply_damage(ship: Ship, hit_result: HitResult, aim: AimPoint, broadside: Br
         aim: Whether firing aimed at hull or rigging
         broadside: Which broadside was hit (for gun damage)
     """
-    # Apply hits to hull or rigging
-    if aim == AimPoint.HULL:
-        ship.hull = max(0, ship.hull - hit_result.hits)
-    else:  # AimPoint.RIGGING
-        ship.rigging = max(0, ship.rigging - hit_result.hits)
+    apply_summed_damage(
+        ship,
+        hull_hits=hit_result.hits if aim == AimPoint.HULL else 0,
+        rigging_hits=hit_result.hits if aim == AimPoint.RIGGING else 0,
+        crew_casualties=hit_result.crew_casualties,
+        gun_damage=hit_result.gun_damage,
+    )
 
-    # Apply crew casualties (only for hull hits)
-    if hit_result.crew_casualties > 0:
-        ship.crew = max(0, ship.crew - hit_result.crew_casualties)
 
-    # Apply gun damage (only at short range)
-    if hit_result.gun_damage > 0:
-        # Damage guns on the broadside that was hit
-        # Note: broadside parameter is the FIRING ship's broadside, we need to determine
-        # which broadside of the target ship faces the firing ship
-        # For MVP, we'll apply damage to both broadsides proportionally
+def apply_summed_damage(
+    ship: Ship, hull_hits: int, rigging_hits: int, crew_casualties: int, gun_damage: int
+) -> None:
+    """Apply hull, rigging, crew and gun losses to a ship in place.
+
+    Each track stops at 0. Gun damage is split between the broadsides in proportion
+    to their guns. The ship strikes when its hull reaches 0.
+
+    Args:
+        ship: Target ship to damage (modified in place)
+        hull_hits: Hits on the hull
+        rigging_hits: Hits on the rigging
+        crew_casualties: Crew lost
+        gun_damage: Guns damaged
+    """
+    ship.hull = max(0, ship.hull - hull_hits)
+    ship.rigging = max(0, ship.rigging - rigging_hits)
+
+    if crew_casualties > 0:
+        ship.crew = max(0, ship.crew - crew_casualties)
+
+    if gun_damage > 0:
+        # For MVP, gun damage is applied to both broadsides proportionally
         total_guns = ship.guns_L + ship.guns_R
         if total_guns > 0:
-            # Distribute damage proportionally
-            damage_left = (hit_result.gun_damage * ship.guns_L) // total_guns
-            damage_right = hit_result.gun_damage - damage_left
+            damage_left = (gun_damage * ship.guns_L) // total_guns
+            damage_right = gun_damage - damage_left
             ship.guns_L = max(0, ship.guns_L - damage_left)
             ship.guns_R = max(0, ship.guns_R - damage_right)
 
     # Check if ship should strike (hull reaches 0)
     if ship.hull <= 0:
         ship.struck = True
+
+
+def format_losses(hull: int, rigging: int, crew: int, guns: int) -> str:
+    """Describe losses as 'Hull -2, Crew -2', leaving out zeros; 'no damage' if all are zero."""
+    losses = {"Hull": hull, "Rigging": rigging, "Crew": crew, "Guns": guns}
+    return ", ".join(f"{name} -{lost}" for name, lost in losses.items() if lost) or "no damage"
+
+
+def apply_pending_broadsides(
+    ships: dict[str, Ship], pending: list[PendingBroadside], turn: int
+) -> tuple[dict[str, Ship], list[EventLogEntry]]:
+    """Apply the damage of every broadside fired this combat phase.
+
+    For each target, the hull hits of hull-aimed broadsides and the rigging hits of
+    rigging-aimed ones are summed with the crew casualties and gun damage, and applied
+    once with apply_summed_damage. Each target that lost anything gets one
+    damage_applied event, in the order the targets were first fired at.
+
+    Args:
+        ships: All ships by ID (not modified)
+        pending: Broadsides fired this phase, in firing order
+        turn: Current turn number
+
+    Returns:
+        The updated ships and the damage_applied events
+    """
+    updated = dict(ships)
+    shots_by_target: dict[str, list[PendingBroadside]] = {}
+    for shot in pending:
+        shots_by_target.setdefault(shot.target_ship_id, []).append(shot)
+
+    events: list[EventLogEntry] = []
+    for target_id, shots in shots_by_target.items():
+        before = ships[target_id]
+        target = before.model_copy()
+        apply_summed_damage(
+            target,
+            hull_hits=sum(s.hits for s in shots if s.aim == AimPoint.HULL),
+            rigging_hits=sum(s.hits for s in shots if s.aim == AimPoint.RIGGING),
+            crew_casualties=sum(s.crew_casualties for s in shots),
+            gun_damage=sum(s.gun_damage for s in shots),
+        )
+        updated[target_id] = target
+
+        hull_lost = before.hull - target.hull
+        rigging_lost = before.rigging - target.rigging
+        crew_lost = before.crew - target.crew
+        guns_lost = (before.guns_L + before.guns_R) - (target.guns_L + target.guns_R)
+        if not (hull_lost or rigging_lost or crew_lost or guns_lost):
+            continue
+
+        firing_ship_ids = list(dict.fromkeys(s.firing_ship_id for s in shots))
+        firer_names = ", ".join(ships[ship_id].name for ship_id in firing_ship_ids)
+        loss_text = format_losses(hull_lost, rigging_lost, crew_lost, guns_lost)
+        events.append(
+            EventLogEntry(
+                turn_number=turn,
+                phase=GamePhase.COMBAT,
+                event_type="damage_applied",
+                summary=f"{target.name} takes {loss_text} (from {firer_names})",
+                metadata={
+                    "target_ship_id": target.id,
+                    "target_ship_name": target.name,
+                    "hull_lost": hull_lost,
+                    "rigging_lost": rigging_lost,
+                    "crew_lost": crew_lost,
+                    "guns_lost": guns_lost,
+                    "firing_ship_ids": firing_ship_ids,
+                    "target_state_after": {
+                        "hull": target.hull,
+                        "rigging": target.rigging,
+                        "crew": target.crew,
+                        "guns_L": target.guns_L,
+                        "guns_R": target.guns_R,
+                        "struck": target.struck,
+                    },
+                },
+            )
+        )
+
+    return updated, events
