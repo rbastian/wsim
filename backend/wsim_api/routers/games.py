@@ -504,8 +504,8 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     # Create RNG for this resolution (unseeded for normal play)
     rng = create_rng()
 
-    # Parse movement orders for all ships. A fouled ship cannot move or turn,
-    # whatever its stored order, so its order is neither parsed nor checked.
+    # Parse movement orders. A fouled ship cannot move or turn, whatever its
+    # stored order, so its order is neither parsed nor checked.
     submitted_orders: dict[str, str] = {}
     plotted = {}
     no_movement = parse_movement("0")
