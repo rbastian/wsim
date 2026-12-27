@@ -15,7 +15,7 @@ from wsim_core.engine.combat import (
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
-from wsim_core.engine.fouling import check_and_apply_fouling
+from wsim_core.engine.fouling import apply_fouling, roll_fouling
 from wsim_core.engine.movement_executor import (
     MovementExecutionError,
     execute_simultaneous_movement,
@@ -307,13 +307,20 @@ async def submit_orders(
             detail=f"Missing orders for ships: {', '.join(missing_names)}",
         )
 
-    # A struck ship may only be given the no-movement order
+    # A struck or fouled ship may only be given the no-movement order
     for order in request.orders:
         ship = game.ships[order.ship_id]
-        if ship.struck and not _is_no_movement(order.movement_string):
+        if _is_no_movement(order.movement_string):
+            continue
+        if ship.struck:
             raise HTTPException(
                 status_code=400,
                 detail=f"{ship.name} has struck and cannot move",
+            )
+        if ship.fouled:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{ship.name} is fouled and cannot move or turn",
             )
 
     # Create TurnOrders
@@ -451,8 +458,8 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     1. Parse movement orders for all ships
     2. Execute simultaneous movement step-by-step
     3. Detect and resolve collisions
-    4. Apply fouling to colliding ships
-    5. Update drift tracking and apply drift
+    4. Roll on the Fouling Table for each collision
+    5. Update drift tracking and apply drift; fouled groups drift together
     6. Transition to COMBAT phase
 
     Args:
@@ -518,11 +525,18 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             detail=f"Invalid movement orders: {e}",
         ) from e
 
+    # A fouled ship cannot move or turn, whatever its stored order
+    no_movement = parse_movement("0")
+    plotted = {
+        ship_id: no_movement if game.ships[ship_id].fouled else parsed
+        for ship_id, parsed in parsed_movements.items()
+    }
+
     # Execute simultaneous movement step by step, resolving collisions as they happen
     try:
         updated_ships, movement_result = execute_simultaneous_movement(
             ships=game.ships,
-            movements=parsed_movements,
+            movements=plotted,
             map_width=game.map_width,
             map_height=game.map_height,
             rng=rng,
@@ -565,16 +579,19 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             )
         )
 
-    # Log each collision, then check the pair for fouling
+    # Log each collision, then roll on the Fouling Table for the pair
     resolved_ships = updated_ships
+    newly_fouled: set[str] = set()
     for record in movement_result.collisions:
         all_events.append(create_collision_event(record, resolved_ships, turn))
-        resolved_ships, fouling_result = check_and_apply_fouling(
-            ship_ids=record.ship_ids, ships=resolved_ships, rng=rng, turn_number=turn
-        )
+        fouling_result = roll_fouling(record, resolved_ships, plotted, rng, turn)
         all_events.extend(fouling_result.events)
+        if fouling_result.fouled:
+            resolved_ships = apply_fouling(resolved_ships, fouling_result, turn)
+            newly_fouled.update(fouling_result.ship_ids)
 
-    # Update drift tracking and apply drift
+    # Update drift tracking and apply drift; newly fouled ships do not drift
+    # in the phase they foul
     drifted_ships, drift_result = check_and_apply_drift(
         ships=resolved_ships,
         movement_result=movement_result.ships_moved,
@@ -582,8 +599,16 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
         map_width=game.map_width,
         map_height=game.map_height,
         turn_number=turn,
+        skip=newly_fouled,
     )
     all_events.extend(drift_result.events)
+
+    # Newly fouled ships start counting toward drift from 0 (8.3.6), so a pair
+    # that fouls on turn T first drifts on turn T + 2
+    for ship_id in newly_fouled:
+        drifted_ships[ship_id] = drifted_ships[ship_id].model_copy(
+            update={"turns_without_bow_advance": 0}
+        )
 
     # Update game state
     game.ships = drifted_ships

@@ -338,9 +338,9 @@ This is a simplified summary. For complete rules, see the Tournament Edition Rul
 
 ### Fouling
 
-- When ships collide, they may become fouled
-- Fouled ships have restricted movement
-- Unfouling not implemented in MVP
+- When ships collide, they roll 2d6 on the Fouling Table and may become fouled
+- Fouled ships cannot move or turn, and fouled ships drift together
+- Unfouling arrives with the Unfouling Phase (wsim-pgv.3)
 
 ## Accessibility
 

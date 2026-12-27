@@ -29,6 +29,7 @@ export function makeShip(overrides: Partial<Ship> = {}): Ship {
     load_L: "R",
     load_R: "R",
     fouled: false,
+    fouled_with: {},
     struck: false,
     turns_without_bow_advance: 0,
     ...overrides,

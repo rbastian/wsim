@@ -7,6 +7,7 @@ from .arc import (
 )
 from .collision import (
     CollisionRecord,
+    CollisionResolutionError,
     detect_collisions,
     detect_hex_occupancy,
     get_ship_hexes,
@@ -28,8 +29,8 @@ from .damage import (
 from .fouling import (
     FoulingResult,
     apply_fouling,
-    check_and_apply_fouling,
-    check_fouling,
+    fouled_groups,
+    roll_fouling,
 )
 from .movement_executor import (
     MovementExecutionError,
@@ -119,6 +120,7 @@ __all__ = [
     "turn_right",
     # Collision detection
     "CollisionRecord",
+    "CollisionResolutionError",
     "detect_collisions",
     "detect_hex_occupancy",
     "get_ship_hexes",
@@ -127,8 +129,8 @@ __all__ = [
     # Fouling
     "FoulingResult",
     "apply_fouling",
-    "check_and_apply_fouling",
-    "check_fouling",
+    "fouled_groups",
+    "roll_fouling",
     # RNG
     "RNG",
     "SeededRNG",

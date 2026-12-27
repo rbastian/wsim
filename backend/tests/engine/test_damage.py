@@ -33,7 +33,6 @@ def test_ship() -> Ship:
         marines=2,
         load_L=LoadState.ROUNDSHOT,
         load_R=LoadState.ROUNDSHOT,
-        fouled=False,
         struck=False,
     )
 
@@ -59,7 +58,6 @@ def damaged_ship() -> Ship:
         marines=1,
         load_L=LoadState.ROUNDSHOT,
         load_R=LoadState.ROUNDSHOT,
-        fouled=False,
         struck=False,
     )
 

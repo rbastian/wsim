@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from wsim_core.engine import (
+    CollisionResolutionError,
     MovementExecutionError,
     SeededRNG,
     calculate_stern_from_bow,
@@ -14,6 +15,7 @@ from wsim_core.engine import (
     execute_ship_forward_movement,
     execute_simultaneous_movement,
     parse_movement,
+    resolve_step_collisions,
 )
 from wsim_core.models.common import Facing, LoadState, Side
 from wsim_core.models.hex import HexCoord
@@ -404,3 +406,13 @@ def test_crossing_paths_random_orders_never_leave_ships_sharing_a_hex():
 
     # The orders do bring ships together, so the property is not vacuous.
     assert collisions_seen > 0
+
+
+def test_resolve_step_collisions_rejects_ships_overlapping_before_the_step() -> None:
+    """Ships already sharing a hex cannot be resolved, so the call raises at once."""
+    one = make_ship("one", bow=(5, 5), facing=Facing.N)
+    two = make_ship("two", bow=(5, 5), facing=Facing.N)
+    ships = {"one": one, "two": two}
+
+    with pytest.raises(CollisionResolutionError, match="share a hex"):
+        resolve_step_collisions(1, ships, ships, set(), FixedRNG([1, 2]))
