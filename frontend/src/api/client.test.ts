@@ -67,6 +67,17 @@ describe('API Client', () => {
       await expect(api.health()).rejects.toThrow('Internal Server Error')
     })
 
+    it('should join the msg values of a 422 validation detail', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 422,
+        statusText: 'Unprocessable Entity',
+        json: async () => ({ detail: [{ loc: ['body'], msg: 'Field required' }] }),
+      })
+
+      await expect(api.health()).rejects.toThrow('Field required')
+    })
+
     it('should handle network errors', async () => {
       mockFetch.mockRejectedValue(new Error('Network failure'))
 
@@ -435,6 +446,7 @@ describe('formatErrorDetail', () => {
       ],
       "String should match pattern '^[0-9LR]+$'; Field required",
     ],
+    ['only the string msg values of a mixed list', [{ loc: ['body'] }, { msg: 'Field required' }], 'Field required'],
     ['the status text for an empty list', [], 'Unprocessable Entity'],
     ['the status text for a plain object', { msg: 'not a list' }, 'Unprocessable Entity'],
     ['the status text for a list of items without msg', [{ loc: ['body'] }, { msg: 42 }, 'text'], 'Unprocessable Entity'],
@@ -445,24 +457,5 @@ describe('formatErrorDetail', () => {
     const message = formatErrorDetail(detail, 'Unprocessable Entity')
     expect(message).toBe(expected)
     expect(message).not.toContain('[object Object]')
-  })
-
-  it('skips list items without a string msg', () => {
-    expect(formatErrorDetail([{ loc: ['body'] }, { msg: 'Field required' }], 'Bad')).toBe('Field required')
-  })
-
-  it('gives a readable ApiError message for a 422 response', async () => {
-    const originalFetch = global.fetch
-    global.fetch = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      status: 422,
-      statusText: 'Unprocessable Entity',
-      json: async () => ({ detail: [{ loc: ['body'], msg: 'Field required' }] }),
-    })
-    try {
-      await expect(api.health()).rejects.toThrow('Field required')
-    } finally {
-      global.fetch = originalFetch
-    }
   })
 })
