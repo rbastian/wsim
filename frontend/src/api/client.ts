@@ -36,6 +36,23 @@ class ApiError extends Error {
   }
 }
 
+// FastAPI sends a string detail for HTTPException and a list of
+// { loc, msg, type } objects for a 422 validation error
+function formatErrorDetail(detail: unknown, statusText: string): string {
+  if (typeof detail === "string") {
+    return detail;
+  }
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (item as { msg?: unknown } | null)?.msg)
+      .filter((msg): msg is string => typeof msg === "string");
+    if (messages.length > 0) {
+      return messages.join("; ");
+    }
+  }
+  return statusText;
+}
+
 async function fetchJson<T>(
   endpoint: string,
   options?: RequestInit
@@ -54,7 +71,10 @@ async function fetchJson<T>(
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       // Extract the detailed error message from FastAPI's error response
-      const errorMessage = (errorData as { detail?: string }).detail || response.statusText;
+      const errorMessage = formatErrorDetail(
+        (errorData as { detail?: unknown }).detail,
+        response.statusText
+      );
       throw new ApiError(
         errorMessage,
         response.status,
@@ -158,4 +178,4 @@ export const api = {
     ),
 };
 
-export { ApiError };
+export { ApiError, formatErrorDetail };

@@ -124,7 +124,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
         if (s.id === ship.id) {
           return {
             ship_id: ship.id,
-            movement_string: movement.trim(),
+            movement_string: movement.trim().toUpperCase(),
           };
         } else {
           // Keep existing orders for other ships; a fouled ship can only hold still
