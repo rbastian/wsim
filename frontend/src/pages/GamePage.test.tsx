@@ -292,7 +292,7 @@ describe("GamePage after the game ends", () => {
     const user = userEvent.setup();
     const before = makeGame({ phase: "combat" });
     const won = endedGame();
-    const pendingArcs: Array<() => void> = [];
+    let resolveStarboardArc: (() => void) | null = null;
     mockedApi.getBroadsideArc.mockImplementation((_gameId, _shipId, broadside) =>
       broadside === "L"
         ? Promise.resolve({
@@ -302,14 +302,13 @@ describe("GamePage after the game ends", () => {
             closest_distance: 2,
           })
         : new Promise((resolve) => {
-            pendingArcs.push(() =>
+            resolveStarboardArc = () =>
               resolve({
                 arc_hexes: [[5, 4]],
                 ships_in_arc: ["p2_frigate"],
                 valid_targets: ["p2_frigate"],
                 closest_distance: 2,
-              })
-            );
+              });
           })
     );
     let resolveFire: () => void = () => {};
@@ -325,10 +324,10 @@ describe("GamePage after the game ends", () => {
     await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
     // Another arc request is still in flight when the winning shot lands
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
-    expect(pendingArcs.length).toBeGreaterThan(0);
+    expect(resolveStarboardArc).not.toBeNull();
 
     await act(async () => resolveFire());
-    await act(async () => pendingArcs.forEach((resolve) => resolve()));
+    await act(async () => resolveStarboardArc?.());
 
     expect(await endBanner()).toBeInTheDocument();
     // Arc hexes are drawn with a combat red border, and valid targets pulse their stroke
