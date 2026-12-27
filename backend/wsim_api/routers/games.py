@@ -191,9 +191,20 @@ def _is_no_movement(movement_string: str) -> bool:
         parsed = parse_movement(movement_string)
     except MovementParseError:
         return False
-    return all(
-        action.action_type == MovementActionType.NO_MOVEMENT for action in parsed.actions
-    )
+    return all(action.action_type == MovementActionType.NO_MOVEMENT for action in parsed.actions)
+
+
+def _side_all_struck(game: Game, side: str) -> bool:
+    """Return True if every ship of the side has struck."""
+    return all(ship.struck for ship in game.get_ships_by_side(side))
+
+
+def _store_orders(game: Game, turn_orders: TurnOrders) -> None:
+    """Store a side's orders on the game."""
+    if turn_orders.side == "P1":
+        game.p1_orders = turn_orders
+    else:
+        game.p2_orders = turn_orders
 
 
 def auto_submit_struck_sides(game: Game) -> None:
@@ -202,18 +213,17 @@ def auto_submit_struck_sides(game: Game) -> None:
     Such a side has nothing to order, so it must not hold up the planning phase.
     """
     for side in ("P1", "P2"):
-        if all(ship.struck for ship in game.get_ships_by_side(side)):
-            turn_orders = TurnOrders(
-                turn_number=game.turn_number,
-                side=side,
-                orders=[],
-                submitted=True,
-                ready=True,
+        if _side_all_struck(game, side):
+            _store_orders(
+                game,
+                TurnOrders(
+                    turn_number=game.turn_number,
+                    side=side,
+                    orders=[],
+                    submitted=True,
+                    ready=True,
+                ),
             )
-            if side == "P1":
-                game.p1_orders = turn_orders
-            else:
-                game.p2_orders = turn_orders
 
 
 class SubmitOrdersRequest(BaseModel):
@@ -267,14 +277,14 @@ async def submit_orders(
             detail=f"Cannot submit orders in phase {game.phase.value}",
         )
 
-    side_ships = game.get_ships_by_side(request.side)
-    if all(ship.struck for ship in side_ships):
+    if _side_all_struck(game, request.side):
         raise HTTPException(
             status_code=400,
             detail=f"All of {request.side}'s ships have struck",
         )
 
     # Validate that all orders are for ships belonging to this player
+    side_ships = game.get_ships_by_side(request.side)
     player_ships = {ship.id for ship in side_ships}
     order_ship_ids = {order.ship_id for order in request.orders}
 
@@ -313,10 +323,7 @@ async def submit_orders(
     )
 
     # Store orders
-    if request.side == "P1":
-        game.p1_orders = turn_orders
-    else:
-        game.p2_orders = turn_orders
+    _store_orders(game, turn_orders)
 
     # Update game in store
     store.update_game(game)

@@ -20,23 +20,23 @@ def reset_game_store() -> None:
         store.delete_game(game.id)
 
 
-def create_test_game() -> dict:
+def create_test_game(scenario_id: str = "mvp_frigate_duel_v1") -> dict:
     """Helper to create a test game and return response data."""
     response = client.post(
         "/games",
-        json={"scenario_id": "mvp_frigate_duel_v1"},
+        json={"scenario_id": scenario_id},
     )
     assert response.status_code == 201
     return response.json()
 
 
-def get_ship_orders(game_state: dict, side: str) -> list[dict]:
+def get_ship_orders(game_state: dict, side: str, movement_string: str = "2") -> list[dict]:
     """Helper to create basic movement orders for all ships on a side."""
     ships = [ship for ship in game_state["ships"].values() if ship["side"] == side]
     return [
         {
             "ship_id": ship["id"],
-            "movement_string": "2",
+            "movement_string": movement_string,
         }
         for ship in ships
     ]
@@ -1546,14 +1546,6 @@ class TestGetAndDeleteGame:
         # Verify game is gone
 
 
-def create_game_for(scenario_id: str) -> tuple[str, dict]:
-    """Create a game from a scenario and return its id and initial state."""
-    response = client.post("/games", json={"scenario_id": scenario_id})
-    assert response.status_code == 201
-    data = response.json()
-    return data["game_id"], data["state"]
-
-
 def set_struck(game_id: str, *ship_ids: str) -> None:
     """Mark ships as struck in the stored game."""
     store = get_game_store()
@@ -1568,7 +1560,8 @@ class TestStruckShipOrders:
     """Struck ships need no orders and cannot be given movement."""
 
     def test_struck_ship_needs_no_order_and_does_not_move(self) -> None:
-        game_id, state = create_game_for("mvp_two_ship_line_battle_v1")
+        game_data = create_test_game("mvp_two_ship_line_battle_v1")
+        game_id, state = game_data["game_id"], game_data["state"]
         set_struck(game_id, "p2_brig_1")
         mouche_before = state["ships"]["p2_brig_1"]
 
@@ -1604,7 +1597,8 @@ class TestStruckShipOrders:
         assert "p2_brig_1" not in movement_ship_ids
 
     def test_zero_order_for_struck_ship_is_accepted(self) -> None:
-        game_id, _ = create_game_for("mvp_two_ship_line_battle_v1")
+        game_data = create_test_game("mvp_two_ship_line_battle_v1")
+        game_id = game_data["game_id"]
         set_struck(game_id, "p2_brig_1")
 
         response = client.post(
@@ -1620,7 +1614,8 @@ class TestStruckShipOrders:
         assert response.status_code == 200
 
     def test_movement_order_for_struck_ship_is_refused(self) -> None:
-        game_id, _ = create_game_for("mvp_two_ship_line_battle_v1")
+        game_data = create_test_game("mvp_two_ship_line_battle_v1")
+        game_id = game_data["game_id"]
         set_struck(game_id, "p2_brig_1")
 
         response = client.post(
@@ -1639,7 +1634,8 @@ class TestStruckShipOrders:
         assert "has struck" in detail
 
     def test_missing_orders_reported_before_struck_order(self) -> None:
-        game_id, _ = create_game_for("mvp_two_ship_line_battle_v1")
+        game_data = create_test_game("mvp_two_ship_line_battle_v1")
+        game_id = game_data["game_id"]
         set_struck(game_id, "p2_brig_1")
 
         response = client.post(
@@ -1653,7 +1649,8 @@ class TestStruckShipOrders:
         assert "missing orders" in response.json()["detail"].lower()
 
     def test_missing_orders_name_ships_by_name(self) -> None:
-        game_id, _ = create_game_for("mvp_crossing_paths_v1")
+        game_data = create_test_game("mvp_crossing_paths_v1")
+        game_id = game_data["game_id"]
 
         response = client.post(
             f"/games/{game_id}/turns/1/orders",
@@ -1668,7 +1665,8 @@ class TestStruckShipOrders:
         assert "p2_sloop_1" not in detail
 
     def test_missing_orders_names_two_ships_in_side_order(self) -> None:
-        game_id, _ = create_game_for("mvp_crossing_paths_v1")
+        game_data = create_test_game("mvp_crossing_paths_v1")
+        game_id = game_data["game_id"]
 
         response = client.post(
             f"/games/{game_id}/turns/1/orders",
@@ -1680,13 +1678,10 @@ class TestStruckShipOrders:
         assert "p2_sloop" not in detail
 
     def test_all_struck_side_is_submitted_and_ready_next_turn(self) -> None:
-        game_id, state = create_game_for("mvp_crossing_paths_v1")
+        game_data = create_test_game("mvp_crossing_paths_v1")
+        game_id, state = game_data["game_id"], game_data["state"]
         for side in ["P1", "P2"]:
-            orders = [
-                {"ship_id": s["id"], "movement_string": "0"}
-                for s in state["ships"].values()
-                if s["side"] == side
-            ]
+            orders = get_ship_orders(state, side, "0")
             response = client.post(
                 f"/games/{game_id}/turns/1/orders", json={"side": side, "orders": orders}
             )
@@ -1724,12 +1719,9 @@ class TestStruckShipOrders:
         assert response.status_code == 200
         assert response.json()["state"]["p2_orders"] == p2_orders
 
-        p1_orders = [
-            {"ship_id": "p1_sloop_1", "movement_string": "0"},
-            {"ship_id": "p1_sloop_2", "movement_string": "0"},
-        ]
         response = client.post(
-            f"/games/{game_id}/turns/2/orders", json={"side": "P1", "orders": p1_orders}
+            f"/games/{game_id}/turns/2/orders",
+            json={"side": "P1", "orders": get_ship_orders(state, "P1", "0")},
         )
         assert response.status_code == 200
         response = client.post(f"/games/{game_id}/turns/2/ready", json={"side": "P1"})
