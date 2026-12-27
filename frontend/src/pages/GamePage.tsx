@@ -1,7 +1,7 @@
 // Main game page with board, ship inspector, orders panel, etc.
 
 import { useNavigate, useParams } from "react-router-dom";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { HexGrid } from "../components/HexGrid";
 import { TopHUD } from "../components/TopHUD";
 import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
@@ -13,6 +13,7 @@ import { SkipLinks } from "../components/SkipLinks";
 import { api } from "../api/client";
 import type { Game, Ship, Broadside, BroadsideArcResponse } from "../types/game";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
+import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
 
@@ -25,6 +26,21 @@ function gameEndReasons(game: Game): string[] {
   return Object.values(game.ships)
     .filter((ship) => ship.struck)
     .map((ship) => `${ship.name} struck`);
+}
+
+const MAP_HEX_SIZE = 38;
+const MAP_LAYOUT = mapLayout(MAP_HEX_SIZE);
+
+// How the map is drawn in a container of the given size; pixelSize is set only when the map scrolls
+function mapView(game: Game, containerWidth: number, containerHeight: number) {
+  const units = mapPixelSize(game.map_width, game.map_height, MAP_HEX_SIZE);
+  const { scale, scrollsX, scrollsY } = computeMapScale(
+    units.width, units.height, containerWidth, containerHeight, MAP_HEX_SIZE
+  );
+  const pixelSize = scrollsX || scrollsY
+    ? { width: Math.round(units.width * scale), height: Math.round(units.height * scale) }
+    : null;
+  return { scale, pixelSize };
 }
 
 export function GamePage() {
@@ -46,6 +62,10 @@ export function GamePage() {
   const { announce: announceAlert } = useScreenReader({ liveRegionId: "sr-alert-region" });
   const eventLogRef = useRef<HTMLDivElement>(null);
   const panelCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mapContainerRef = useRef<HTMLDivElement>(null);
+  const [mapArea, setMapArea] = useState({ width: 0, height: 0 });
+  // The game whose map has been centred on its ships; centring happens once per game
+  const centredGameIdRef = useRef<string | null>(null);
   // Counts arc requests; a response whose number is no longer current is dropped
   const arcRequestRef = useRef(0);
   // Clears the arc and drops any arc response still in flight
@@ -154,6 +174,47 @@ export function GamePage() {
 
     setShipReadyState(newReadyState);
   }, [game]);
+
+  // Measure the map container, and again whenever it changes size
+  const mapMounted = !loading && game !== null;
+  useLayoutEffect(() => {
+    const container = mapContainerRef.current;
+    if (!mapMounted || !container) return;
+    const measure = () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      // Keep the old object when the size is unchanged, so React skips the render
+      setMapArea((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(measure);
+      observer.observe(container);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [mapMounted]);
+
+  // After the first measurement for a game, scroll a map that does not fit to the middle of its ships
+  useLayoutEffect(() => {
+    const container = mapContainerRef.current;
+    if (!game || !container || mapArea.width <= 0 || mapArea.height <= 0) return;
+    if (centredGameIdRef.current === game.id) return;
+    centredGameIdRef.current = game.id;
+
+    const { scale, pixelSize } = mapView(game, mapArea.width, mapArea.height);
+    if (!pixelSize) return;
+    const bows = Object.values(game.ships)
+      .filter((ship) => !ship.struck)
+      .map((ship) => hexToPixel(ship.bow_hex, MAP_LAYOUT));
+    if (bows.length === 0) return;
+
+    const mid = (values: number[]) => ((Math.min(...values) + Math.max(...values)) / 2) * scale;
+    const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), Math.max(max, 0));
+    container.scrollLeft = clamp(mid(bows.map((b) => b.x)) - mapArea.width / 2, pixelSize.width - mapArea.width);
+    container.scrollTop = clamp(mid(bows.map((b) => b.y)) - mapArea.height / 2, pixelSize.height - mapArea.height);
+  }, [game, mapArea]);
 
   const handleHexClick = () => {
     // Hex click handling can be implemented later if needed
@@ -295,6 +356,7 @@ export function GamePage() {
   // Convert ships record to array
   const ships: Ship[] = Object.values(game.ships);
   const selectedShip = selectedShipId ? game.ships[selectedShipId] : null;
+  const { pixelSize: mapPixels } = mapView(game, mapArea.width, mapArea.height);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
@@ -375,12 +437,13 @@ export function GamePage() {
         }} />
 
         {/* Hex grid - fills remaining space */}
-        <div className="hex-map-container" style={{
+        <div ref={mapContainerRef} className="hex-map-container" style={{
           position: 'absolute',
           inset: 0,
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
+          // A scrolling map starts at the top left, so all of it can be scrolled to
+          alignItems: mapPixels ? 'flex-start' : 'center',
+          justifyContent: mapPixels ? 'flex-start' : 'center',
           overflow: 'auto',
           padding: 0,
           zIndex: 2,
@@ -389,7 +452,8 @@ export function GamePage() {
           <HexGrid
             width={game.map_width}
             height={game.map_height}
-            hexSize={38}
+            hexSize={MAP_HEX_SIZE}
+            pixelSize={mapPixels}
             ships={ships}
             selectedShipId={selectedShipId}
             onHexClick={handleHexClick}

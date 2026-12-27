@@ -5,6 +5,8 @@ import {
   hexToPixel,
   getHexCorners,
   cornersToPoints,
+  mapLayout,
+  mapPixelSize,
 } from '../types/hex';
 import { Ship } from './Ship';
 
@@ -23,6 +25,8 @@ interface HexGridProps {
   pathPreviewHexes?: [number, number][];
   readyShips?: Set<string>;
   showReadiness?: boolean;
+  // Scroll mode: draw the map at this many CSS px wide and high instead of fitting it to its container
+  pixelSize?: { width: number; height: number } | null;
 }
 
 interface Hex {
@@ -46,12 +50,9 @@ export function HexGrid({
   pathPreviewHexes = [],
   readyShips = new Set(),
   showReadiness = true,
+  pixelSize = null,
 }: HexGridProps) {
-  const layout = useMemo<HexLayout>(() => ({
-    hexSize,
-    origin: { x: hexSize * 1.5, y: hexSize * Math.sqrt(3) },
-    orientation: 'flat' as const,
-  }), [hexSize]);
+  const layout = useMemo<HexLayout>(() => mapLayout(hexSize), [hexSize]);
 
   const hexes = useMemo<Hex[]>(() => {
     const result: Hex[] = [];
@@ -75,15 +76,7 @@ export function HexGrid({
   }, [width, height, hexSize, layout]);
 
   // Calculate SVG dimensions based on hex layout
-  const svgWidth = useMemo(
-    () => hexSize * (3/2) * width + hexSize * 2,
-    [width, hexSize]
-  );
-
-  const svgHeight = useMemo(
-    () => hexSize * Math.sqrt(3) * (height + 0.5) + hexSize * Math.sqrt(3),
-    [height, hexSize]
-  );
+  const { width: svgWidth, height: svgHeight } = mapPixelSize(width, height, hexSize);
 
   const handleHexClick = (hex: HexCoordinate) => {
     if (onHexClick) {
@@ -154,16 +147,20 @@ export function HexGrid({
     return pathPreviewHexSet.has(`${coord.col},${coord.row}`);
   };
 
+  // Scroll mode draws the SVG at a fixed pixel size, wider or taller than its container
+  const sizing = pixelSize
+    ? { width: pixelSize.width, height: pixelSize.height, style: { flexShrink: 0 } }
+    : { width: '100%', height: '100%', style: { maxWidth: '100%', maxHeight: '100%' } };
+
   return (
     <svg
-      width="100%"
-      height="100%"
+      width={sizing.width}
+      height={sizing.height}
       viewBox={`0 0 ${svgWidth} ${svgHeight}`}
       preserveAspectRatio="xMidYMid meet"
       style={{
         backgroundColor: 'transparent',
-        maxWidth: '100%',
-        maxHeight: '100%',
+        ...sizing.style,
       }}
     >
       {/* Hex grid layer */}

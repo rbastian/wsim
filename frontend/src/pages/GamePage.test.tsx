@@ -6,9 +6,11 @@ import {
   HOME_PAGE_PROBE,
   makeEvent,
   makeGame,
+  makeShip,
   renderGamePage,
 } from "../test/gamePageHarness";
 import type { Game, GamePhase } from "../types/game";
+import { MIN_SCREEN_HEX_PX, hexToPixel, mapLayout } from "../types/hex";
 
 vi.mock("../api/client");
 
@@ -606,5 +608,108 @@ describe("GamePage with a side whose ships have all struck", () => {
     renderGamePage();
 
     expect(await screen.findByRole("button", { name: /resolve movement/i })).toBeEnabled();
+  });
+});
+
+describe("GamePage map scale", () => {
+  const MAP_AREA = { width: 1600, height: 650 };
+  const HEX_SIZE = 38;
+
+  // jsdom does no layout, so give the map container the size of a 1600x1000 window's map area
+  function stubMapArea() {
+    const size = (dim: "width" | "height") =>
+      function (this: HTMLElement) {
+        return this.classList.contains("hex-map-container") ? MAP_AREA[dim] : 0;
+      };
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(size("width"));
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(size("height"));
+  }
+
+  // Two sloops whose bows sit in adjacent hexes near column 40, as in Crossing Paths
+  function crossingGame(): Game {
+    const p1 = makeShip({
+      id: "p1_sloop",
+      name: "HMS Wasp",
+      bow_hex: { col: 40, row: 10 },
+      stern_hex: { col: 40, row: 11 },
+    });
+    const p2 = makeShip({
+      id: "p2_sloop",
+      name: "FS Guêpe",
+      side: "P2",
+      bow_hex: { col: 41, row: 10 },
+      stern_hex: { col: 41, row: 9 },
+      facing: "S",
+    });
+    return makeGame({ map_width: 80, map_height: 20, ships: { [p1.id]: p1, [p2.id]: p2 } });
+  }
+
+  function mapContainer() {
+    return document.querySelector(".hex-map-container") as HTMLElement;
+  }
+
+  function mapSvg() {
+    return mapContainer().querySelector("svg") as SVGSVGElement;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubMapArea();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("scrolls an 80-column map at the minimum hex size, centred on the ships", async () => {
+    mockedApi.getGame.mockResolvedValue(crossingGame());
+    renderGamePage();
+    await screen.findByRole("button", { name: /^HMS Wasp, P1/ });
+
+    const scale = MIN_SCREEN_HEX_PX / HEX_SIZE;
+    const svg = mapSvg();
+    expect(svg.getAttribute("width")).toMatch(/^\d+$/);
+    expect(Number(svg.getAttribute("width"))).toBeGreaterThan(MAP_AREA.width);
+
+    const layout = mapLayout(HEX_SIZE);
+    const midX =
+      ((hexToPixel({ col: 40, row: 10 }, layout).x + hexToPixel({ col: 41, row: 10 }, layout).x) / 2) *
+      scale;
+    const visibleCentre = mapContainer().scrollLeft + MAP_AREA.width / 2;
+    expect(Math.abs(visibleCentre - midX)).toBeLessThanOrEqual(1.5 * MIN_SCREEN_HEX_PX);
+  });
+
+  it("selects each of two ships in adjacent hexes by a click on its hull", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(crossingGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Wasp, P1/ }));
+    expect(shipPanel()).toHaveClass("open");
+    expect(within(shipPanel()).getByRole("heading", { name: "HMS Wasp" })).toBeInTheDocument();
+
+    // The panel starts listening for outside clicks 100ms after it opens
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Guêpe, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+    expect(shipPanel()).toHaveClass("open");
+    expect(within(shipPanel()).getByRole("heading", { name: "FS Guêpe" })).toBeInTheDocument();
+  });
+
+  it("fits a 25-column map to the screen without scrolling", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({ map_width: 25, map_height: 20 })
+    );
+    renderGamePage();
+    await screen.findByRole("button", { name: /^HMS Swift, P1/ });
+
+    const svg = mapSvg();
+    expect(svg).toHaveAttribute("viewBox");
+    expect(svg).toHaveAttribute("width", "100%");
+    expect(svg).toHaveAttribute("height", "100%");
+    expect(mapContainer().scrollLeft).toBe(0);
+    expect(mapContainer().scrollTop).toBe(0);
   });
 });
