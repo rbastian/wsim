@@ -93,6 +93,8 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
     }
 
     switch (game.phase) {
+      case "unfouling":
+        return "Unfouling";
       case "planning":
         return "Resolve Movement ➜";
       case "combat":
@@ -149,7 +151,8 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
         className={`phase-action-button ${bothPlayersReady() ? 'ready-to-advance' : ''}`}
         onClick={handleClick}
         disabled={!isEnabled()}
-        aria-label={getButtonText()}
+        // Unfouling is finished in the unfouling panel, not with this button
+        aria-label={game.phase === "unfouling" ? "Finish unfouling in the panel" : getButtonText()}
         aria-disabled={!isEnabled()}
         style={{
           padding: '14px 32px',

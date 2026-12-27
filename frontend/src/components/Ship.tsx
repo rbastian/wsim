@@ -17,6 +17,8 @@ interface ShipProps {
   // Readiness indicators belong to the planning phase only
   showReadiness?: boolean;
   isSelectedTarget?: boolean;
+  // Names of the ships this ship is fouled with
+  partnerNames?: string[];
   onKeyDown?: (e: React.KeyboardEvent, shipId: string) => void;
 }
 
@@ -104,6 +106,7 @@ export function Ship({
   isReady: isReadyProp = false,
   showReadiness = true,
   isSelectedTarget = false,
+  partnerNames = [],
   onKeyDown,
 }: ShipProps) {
   const isReady = isReadyProp && showReadiness;
@@ -159,7 +162,7 @@ export function Ship({
       onMouseLeave={() => setIsHovered(false)}
       tabIndex={0}
       role="button"
-      aria-label={`${ship.name}, ${ship.side}, Hull ${ship.hull}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}`}
+      aria-label={`${ship.name}, ${ship.side}, Hull ${ship.hull}${partnerNames.length > 0 ? `, fouled with ${partnerNames.join(', ')}` : ''}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}`}
       aria-pressed={isSelected}
       style={{
         cursor: 'pointer',
@@ -335,7 +338,7 @@ export function Ship({
 
       {/* Fouled badge - chain link icon */}
       {ship.fouled && !ship.struck && (
-        <g>
+        <g data-testid="fouled-badge">
           <circle
             cx={bowCenter.x + layout.hexSize * 0.7}
             cy={bowCenter.y - layout.hexSize * 0.7}

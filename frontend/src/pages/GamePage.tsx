@@ -7,12 +7,14 @@ import { TopHUD } from "../components/TopHUD";
 import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
 import { PlanningControls } from "../components/PlanningControls";
 import { CombatControls } from "../components/CombatControls";
+import { UnfoulingPanel } from "../components/UnfoulingPanel";
 import { EventLog } from "../components/EventLog";
 import { ScreenReaderLiveRegion } from "../components/ScreenReaderLiveRegion";
 import { SkipLinks } from "../components/SkipLinks";
 import { api } from "../api/client";
 import type { Game, Ship, Broadside, BroadsideArcResponse } from "../types/game";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
+import { fouledPartnerNames } from "../types/fouling";
 import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
@@ -261,6 +263,7 @@ export function GamePage() {
     // Announce phase changes
     if (game && game.phase !== updatedGame.phase) {
       const phaseNames: Record<string, string> = {
+        unfouling: "Unfouling Phase",
         planning: "Planning Phase",
         movement: "Movement Phase",
         combat: "Combat Phase",
@@ -285,9 +288,13 @@ export function GamePage() {
       announceAlert(urgent.join(" "), "assertive");
     }
 
-    // Announce the newest event politely after movement resolves or a broadside fires
+    // Announce the newest event politely after movement resolves or a broadside fires,
+    // and an unfouling attempt's own summary rather than the 'unfouled' event after it
     const newEvents = game ? updatedGame.event_log.slice(game.event_log.length) : [];
-    if (newEvents.some((e) => e.phase === "movement" || e.event_type === "broadside_fire")) {
+    const attempt = [...newEvents].reverse().find((e) => e.event_type === "unfouling_attempt");
+    if (attempt) {
+      announce(attempt.summary, "polite");
+    } else if (newEvents.some((e) => e.phase === "movement" || e.event_type === "broadside_fire")) {
       announce(newEvents[newEvents.length - 1].summary, "polite");
     }
 
@@ -357,6 +364,12 @@ export function GamePage() {
   const ships: Ship[] = Object.values(game.ships);
   const selectedShip = selectedShipId ? game.ships[selectedShipId] : null;
   const { pixelSize: mapPixels } = mapView(game, mapArea.width, mapArea.height);
+  const fouledPartners = Object.fromEntries(
+    ships.map((ship) => [ship.id, fouledPartnerNames(ship, game.ships)])
+  );
+  // The unfouling panel takes the ship action panel's place for the whole phase
+  const showUnfouling = game.phase === 'unfouling' && !game.game_ended;
+  const rightPanelOpen = showUnfouling || (isPanelOpen && selectedShip !== null);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
@@ -465,6 +478,7 @@ export function GamePage() {
             pathPreviewHexes={pathPreviewHexes}
             readyShips={new Set(Array.from(shipReadyState.keys()).filter(id => shipReadyState.get(id)))}
             showReadiness={game.phase === 'planning'}
+            fouledPartners={fouledPartners}
           />
         </div>
       </main>
@@ -474,7 +488,7 @@ export function GamePage() {
         ref={eventLogRef}
         style={{
           position: "relative",
-          marginRight: isPanelOpen && selectedShip ? SHIP_ACTION_PANEL_WIDTH : 0,
+          marginRight: rightPanelOpen ? SHIP_ACTION_PANEL_WIDTH : 0,
           transition: "margin-right 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
           zIndex: 3,
         }}
@@ -482,11 +496,13 @@ export function GamePage() {
         <EventLog events={game.event_log} currentTurn={game.turn_number} />
       </div>
 
+      {showUnfouling && <UnfoulingPanel game={game} onGameUpdate={handleGameUpdate} />}
+
       {/* Ship Action Panel - slides in from right */}
       <ShipActionPanel
         id="ship-actions"
         isOpen={isPanelOpen}
-        selectedShip={selectedShip}
+        selectedShip={showUnfouling ? null : selectedShip}
         game={game}
         onClose={handlePanelClose}
         ignoreClicksWithin={eventLogRef}
