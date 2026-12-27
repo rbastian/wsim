@@ -2510,9 +2510,5 @@ class TestBroadsideFireLog:
             "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage"
         )
         metadata = event["metadata"]
-        assert [metadata[k] for k in ("hull_lost", "rigging_lost", "crew_lost", "guns_lost")] == [
-            0,
-            0,
-            0,
-            0,
-        ]
+        losses = [metadata[k] for k in ("hull_lost", "rigging_lost", "crew_lost", "guns_lost")]
+        assert losses == [0, 0, 0, 0]
