@@ -13,6 +13,11 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // No phase to advance once the game has ended
+  if (game.game_ended) {
+    return null;
+  }
+
   const handleResolveMovement = async () => {
     try {
       setLoading(true);

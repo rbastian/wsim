@@ -1,16 +1,12 @@
 // Main game page with board, ship inspector, orders panel, etc.
 
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { HexGrid } from "../components/HexGrid";
 import { TopHUD } from "../components/TopHUD";
 import { ShipActionPanel, SHIP_ACTION_PANEL_WIDTH } from "../components/ShipActionPanel";
 import { PlanningControls } from "../components/PlanningControls";
 import { CombatControls } from "../components/CombatControls";
-import { ShipLogPanel } from "../components/ShipLogPanel";
-import { OrdersPanel } from "../components/OrdersPanel";
-import { CombatPanel } from "../components/CombatPanel";
-import { PhaseControlPanel } from "../components/PhaseControlPanel";
 import { EventLog } from "../components/EventLog";
 import { ScreenReaderLiveRegion } from "../components/ScreenReaderLiveRegion";
 import { SkipLinks } from "../components/SkipLinks";
@@ -20,8 +16,20 @@ import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
 
+// Why the game ended: the newest game_end event's summary, or else one line per struck ship
+function gameEndReasons(game: Game): string[] {
+  const endEvent = [...game.event_log].reverse().find((e) => e.event_type === "game_end");
+  if (endEvent) {
+    return [endEvent.summary];
+  }
+  return Object.values(game.ships)
+    .filter((ship) => ship.struck)
+    .map((ship) => `${ship.name} struck`);
+}
+
 export function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
+  const navigate = useNavigate();
   const [game, setGame] = useState<Game | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +45,14 @@ export function GamePage() {
   const { announce } = useScreenReader();
   const { announce: announceAlert } = useScreenReader({ liveRegionId: "sr-alert-region" });
   const eventLogRef = useRef<HTMLDivElement>(null);
+  const panelCloseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Counts arc requests; a response whose number is no longer current is dropped
+  const arcRequestRef = useRef(0);
+  // Clears the arc and drops any arc response still in flight
+  const resetArc = useCallback(() => {
+    arcRequestRef.current += 1;
+    setArcData(null);
+  }, []);
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -144,10 +160,13 @@ export function GamePage() {
   };
 
   const handleShipClick = (shipId: string) => {
+    // A click on another ship first closes the open panel; keep that close from clearing the new selection
+    clearTimeout(panelCloseTimeoutRef.current ?? undefined);
+    panelCloseTimeoutRef.current = null;
+    // Clear arc data when selecting a new ship; the same ship keeps its broadside and arc
+    if (shipId !== selectedShipId) resetArc();
     setSelectedShipId(shipId);
     setIsPanelOpen(true);
-    // Clear arc data when selecting a new ship
-    setArcData(null);
 
     // Announce ship selection to screen readers
     if (game) {
@@ -163,10 +182,13 @@ export function GamePage() {
 
   const handlePanelClose = () => {
     setIsPanelOpen(false);
+    // Closing can run more than once in a row; keep only one pending timer
+    clearTimeout(panelCloseTimeoutRef.current ?? undefined);
     // Clear selection after a short delay to allow for animation
-    setTimeout(() => {
+    panelCloseTimeoutRef.current = setTimeout(() => {
+      panelCloseTimeoutRef.current = null;
       setSelectedShipId(null);
-      setArcData(null);
+      resetArc();
     }, 300);
   };
 
@@ -193,6 +215,8 @@ export function GamePage() {
 
     // Announce game end
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
+      // The combat controls unmount, so drop their arc, target and any arc request in flight
+      handleClearArc();
       urgent.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
     }
 
@@ -212,19 +236,20 @@ export function GamePage() {
   const handleBroadsideSelected = useCallback(async (shipId: string, broadside: Broadside) => {
     if (!gameId) return;
 
+    const requestId = ++arcRequestRef.current;
     try {
       const arcResponse = await api.getBroadsideArc(gameId, shipId, broadside);
-      setArcData(arcResponse);
+      if (requestId === arcRequestRef.current) setArcData(arcResponse);
     } catch (err) {
       console.error("Failed to fetch arc data:", err);
-      setArcData(null);
+      if (requestId === arcRequestRef.current) setArcData(null);
     }
   }, [gameId]);
 
   const handleClearArc = useCallback(() => {
-    setArcData(null);
+    resetArc();
     setSelectedTargetId(null);
-  }, []);
+  }, [resetArc]);
 
   const handleTargetSelected = useCallback((targetId: string | null) => {
     setSelectedTargetId(targetId);
@@ -302,6 +327,28 @@ export function GamePage() {
           <p style={{ margin: 0, color: '#ddd', fontSize: '14px' }}>
             Game Over
           </p>
+          {gameEndReasons(game).map((reason) => (
+            <p key={reason} style={{ margin: '0.25rem 0 0', color: '#ddd', fontSize: '14px' }}>
+              {reason}
+            </p>
+          ))}
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            style={{
+              marginTop: '0.75rem',
+              padding: '8px 20px',
+              fontSize: '14px',
+              fontWeight: 600,
+              color: '#2c1810',
+              backgroundColor: '#f2ebdc',
+              border: '2px solid #2c1810',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            New game
+          </button>
         </div>
       )}
 
@@ -353,6 +400,7 @@ export function GamePage() {
             selectedTargetId={selectedTargetId}
             pathPreviewHexes={pathPreviewHexes}
             readyShips={new Set(Array.from(shipReadyState.keys()).filter(id => shipReadyState.get(id)))}
+            showReadiness={game.phase === 'planning'}
           />
         </div>
       </main>
@@ -381,8 +429,9 @@ export function GamePage() {
         isReady={selectedShip ? shipReadyState.get(selectedShip.id) || false : false}
       >
         {/* Phase-specific controls */}
-        {game.phase === 'planning' && selectedShip && (
+        {game.phase === 'planning' && selectedShip && !game.game_ended && (
           <PlanningControls
+            key={selectedShip.id}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
@@ -390,8 +439,9 @@ export function GamePage() {
           />
         )}
 
-        {game.phase === 'combat' && selectedShip && (
+        {game.phase === 'combat' && selectedShip && !game.game_ended && (
           <CombatControls
+            key={selectedShip.id}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
@@ -401,28 +451,6 @@ export function GamePage() {
             arcData={arcData}
           />
         )}
-
-        {/* Temporarily hide old panels - will be migrated in future beads */}
-        <div style={{ display: 'none' }}>
-          <ShipLogPanel ship={selectedShip} />
-          <PhaseControlPanel game={game} onGameUpdate={handleGameUpdate} />
-          <OrdersPanel
-            game={game}
-            onGameUpdate={handleGameUpdate}
-            onPreviewPath={handlePreviewPath}
-          />
-          {game.phase === 'combat' && (
-            <CombatPanel
-              game={game}
-              selectedShipId={selectedShipId}
-              onGameUpdate={handleGameUpdate}
-              onShipSelect={handleShipClick}
-              onBroadsideSelected={handleBroadsideSelected}
-              onClearArc={handleClearArc}
-              arcData={arcData}
-            />
-          )}
-        </div>
       </ShipActionPanel>
     </div>
   );

@@ -101,11 +101,11 @@ export function CombatControls({
       // Update game state
       onGameUpdate(response.state);
 
-      // Reset selections after successful fire
+      // Reset selections after successful fire. Clearing the broadside clears the arc through
+      // the effect above, which does not run once another ship's controls have replaced these.
       setSelectedBroadside(null);
       setSelectedTarget(null);
       setSelectedAim("hull");
-      onClearArc();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fire broadside");
       console.error("Failed to fire broadside:", err);

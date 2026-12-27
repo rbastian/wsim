@@ -75,10 +75,14 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
   };
 }
 
+// Text of the stand-in for the home page, so tests can check navigation to "/"
+export const HOME_PAGE_PROBE = "Home page probe";
+
 export function renderGamePage(gameId: string = TEST_GAME_ID) {
   return render(
     <MemoryRouter initialEntries={[`/game/${gameId}`]}>
       <Routes>
+        <Route path="/" element={<p>{HOME_PAGE_PROBE}</p>} />
         <Route path="/game/:gameId" element={<GamePage />} />
       </Routes>
     </MemoryRouter>

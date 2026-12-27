@@ -2,8 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "../api/client";
-import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
-import type { Game } from "../types/game";
+import {
+  HOME_PAGE_PROBE,
+  makeEvent,
+  makeGame,
+  renderGamePage,
+} from "../test/gamePageHarness";
+import type { Game, GamePhase } from "../types/game";
 
 vi.mock("../api/client");
 
@@ -48,6 +53,12 @@ function alertRegion() {
 
 function shipPanel() {
   return document.getElementById("ship-actions") as HTMLElement;
+}
+
+// The victory banner holds the winner heading and everything under it
+async function endBanner() {
+  const heading = await screen.findByRole("heading", { name: "P1 WINS!" });
+  return heading.parentElement as HTMLElement;
 }
 
 describe("GamePage event log", () => {
@@ -218,4 +229,358 @@ describe("GamePage event log", () => {
     act(() => vi.advanceTimersByTime(400));
     expect(shipPanel()).toHaveClass("open");
   });
+});
+
+const END_REASON = "FS Vengeur struck its colours";
+const PHASE_BUTTON = /resolve movement|reload broadsides|advance to turn|movement complete|continue/i;
+
+function endedGame(overrides: Partial<Game> = {}): Game {
+  const game = makeGame({ phase: "combat", game_ended: true, winner: "P1" });
+  return {
+    ...game,
+    ships: {
+      ...game.ships,
+      p2_frigate: { ...game.ships.p2_frigate, struck: true },
+    },
+    event_log: [
+      makeEvent({ phase: "combat", event_type: "game_end", summary: END_REASON }),
+    ],
+    ...overrides,
+  };
+}
+
+describe("GamePage after the game ends", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("hides the phase button, gives the reason and offers a new game", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(endedGame());
+    renderGamePage();
+
+    const banner = await endBanner();
+    expect(within(banner).getByText("Game Over")).toBeInTheDocument();
+    expect(within(banner).getByText(END_REASON)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: PHASE_BUTTON })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "New game" }));
+    expect(await screen.findByText(HOME_PAGE_PROBE)).toBeInTheDocument();
+  });
+
+  it("shows no order or fire controls for a selected ship", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(endedGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    expect(shipPanel()).toHaveClass("open");
+    expect(screen.queryByRole("button", { name: /submit|update movement orders/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /mark orders as ready/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /fire .* broadside/i })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: /select broadside/i })).toBeNull();
+  });
+
+  it("names the struck ship when the log has no game_end event", async () => {
+    mockedApi.getGame.mockResolvedValue(endedGame({ event_log: [] }));
+    renderGamePage();
+
+    expect(within(await endBanner()).getByText("FS Vengeur struck")).toBeInTheDocument();
+  });
+
+  it("clears the broadside arc and targets when a winning shot ends the game", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({ phase: "combat" });
+    const won = endedGame();
+    let resolveStarboardArc: (() => void) | null = null;
+    mockedApi.getBroadsideArc.mockImplementation((_gameId, _shipId, broadside) =>
+      broadside === "L"
+        ? Promise.resolve({
+            arc_hexes: [[5, 3]],
+            ships_in_arc: ["p2_frigate"],
+            valid_targets: ["p2_frigate"],
+            closest_distance: 2,
+          })
+        : new Promise((resolve) => {
+            resolveStarboardArc = () =>
+              resolve({
+                arc_hexes: [[5, 4]],
+                ships_in_arc: ["p2_frigate"],
+                valid_targets: ["p2_frigate"],
+                closest_distance: 2,
+              });
+          })
+    );
+    let resolveFire: () => void = () => {};
+    mockedApi.fireBroadside.mockImplementation(
+      () => new Promise((resolve) => (resolveFire = () => resolve({ state: won, events: [] })))
+    );
+    mockedApi.getGame.mockResolvedValue(before);
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
+    // Another arc request is still in flight when the winning shot lands
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
+    expect(resolveStarboardArc).not.toBeNull();
+
+    await act(async () => resolveFire());
+    await act(async () => resolveStarboardArc?.());
+
+    expect(await endBanner()).toBeInTheDocument();
+    // Arc hexes are drawn with a combat red border, and valid targets pulse their stroke
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]')).toHaveLength(0);
+    expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
+  });
+});
+
+describe("GamePage ship selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("switches to another ship with one click", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(makeGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    expect(shipPanel()).toHaveClass("open");
+
+    // The panel starts listening for outside clicks 100ms after it opens
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+
+    // A dismissal would clear the selection 300ms later
+    act(() => vi.advanceTimersByTime(500));
+    expect(shipPanel()).toHaveClass("open");
+    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^FS Vengeur, P2/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
+  it("does not carry a movement draft over to the next ship", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "planning" }));
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.type(within(shipPanel()).getByRole("textbox", { name: /movement orders/i }), "1");
+    expect(within(shipPanel()).getByRole("button", { name: "Submit movement orders" })).toBeEnabled();
+
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(shipPanel()).getByRole("textbox", { name: /movement orders/i })).toHaveValue("");
+    expect(within(shipPanel()).getByRole("button", { name: "Submit movement orders" })).toBeDisabled();
+  });
+
+  it("keeps a ship selected right after Escape closes the panel", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getGame.mockResolvedValue(makeGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.keyboard("{Escape}");
+    expect(shipPanel()).not.toHaveClass("open");
+
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    expect(shipPanel()).toHaveClass("open");
+    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+  });
+
+  it("ignores a late broadside arc response after switching ships", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const pending: Array<() => void> = [];
+    mockedApi.getBroadsideArc.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          pending.push(() =>
+            resolve({
+              arc_hexes: [[5, 3]],
+              ships_in_arc: ["p2_frigate"],
+              valid_targets: ["p2_frigate"],
+              closest_distance: 2,
+            })
+          );
+        })
+    );
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat" }));
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    expect(pending.length).toBeGreaterThan(0);
+
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    // The arc request for HMS Swift answers only now
+    await act(async () => pending.forEach((resolve) => resolve()));
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    for (const radio of within(panel).getAllByRole("radio")) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+    }
+    expect(within(panel).queryByRole("button", { name: /^Target / })).toBeNull();
+    // Arc hexes are drawn with a combat red border, and valid targets pulse their stroke
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]')).toHaveLength(0);
+    expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
+  });
+
+  it("keeps the broadside arc when the selected ship is clicked again", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    mockedApi.getBroadsideArc.mockResolvedValue({
+      arc_hexes: [[5, 3]],
+      ships_in_arc: ["p2_frigate"],
+      valid_targets: ["p2_frigate"],
+      closest_distance: 2,
+    });
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat" }));
+    const { container } = renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    expect(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ })).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
+    act(() => vi.advanceTimersByTime(500));
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("radio", { name: /^Port broadside/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(within(panel).getByRole("button", { name: /^Target FS Vengeur/ })).toBeInTheDocument();
+    expect(container.querySelectorAll('polygon[stroke="#a74a4a"]').length).toBeGreaterThan(0);
+  });
+
+  it("keeps the next ship's broadside arc when a late fire succeeds", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const before = makeGame({ phase: "combat" });
+    // The fire response is deserialized afresh, so every ship in it is a new object
+    const after: Game = JSON.parse(JSON.stringify(before));
+    after.ships.p1_frigate.load_L = "E";
+    let resolveVengeurArc: () => void = () => {};
+    mockedApi.getBroadsideArc.mockImplementation((_gameId, shipId) =>
+      shipId === "p1_frigate"
+        ? Promise.resolve({
+            arc_hexes: [[5, 3]],
+            ships_in_arc: ["p2_frigate"],
+            valid_targets: ["p2_frigate"],
+            closest_distance: 2,
+          })
+        : new Promise((resolve) => {
+            resolveVengeurArc = () =>
+              resolve({
+                arc_hexes: [[3, 3]],
+                ships_in_arc: ["p1_frigate"],
+                valid_targets: ["p1_frigate"],
+                closest_distance: 2,
+              });
+          })
+    );
+    let resolveFire: () => void = () => {};
+    mockedApi.fireBroadside.mockImplementation(
+      () => new Promise((resolve) => (resolveFire = () => resolve({ state: after, events: [] })))
+    );
+    mockedApi.getGame.mockResolvedValue(before);
+    renderGamePage();
+
+    // HMS Swift fires, and the answer is held back
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
+
+    // FS Vengeur picks a broadside while its arc request is still pending
+    act(() => vi.advanceTimersByTime(150));
+    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    act(() => vi.advanceTimersByTime(500));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+
+    await act(async () => resolveFire());
+    await act(async () => resolveVengeurArc());
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(panel).getByRole("radio", { name: /^Port broadside/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(within(panel).getByRole("button", { name: /^Target HMS Swift/ })).toBeInTheDocument();
+  });
+});
+
+describe("GamePage readiness indicators", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const READY_GREEN = "#4a8f4a";
+
+  function readyGame(phase: GamePhase): Game {
+    return makeGame({
+      phase,
+      p1_orders: {
+        turn_number: 1,
+        side: "P1",
+        orders: [{ ship_id: "p1_frigate", movement_string: "1" }],
+        ready: true,
+      },
+    });
+  }
+
+  // The ready stroke, its pulse and the checkmark badge
+  function readinessMarks(ship: HTMLElement) {
+    return [
+      ship.querySelector(`circle[stroke="${READY_GREEN}"]`),
+      ship.querySelector('animate[attributeName="opacity"]'),
+      ship.querySelector(`circle[fill="${READY_GREEN}"]`),
+    ];
+  }
+
+  async function findSwift() {
+    return screen.findByRole("button", { name: /^HMS Swift, P1/ });
+  }
+
+  it("shows the stroke, pulse, badge and label in the planning phase", async () => {
+    mockedApi.getGame.mockResolvedValue(readyGame("planning"));
+    renderGamePage();
+
+    // The ready state is set in an effect after the game loads
+    const swift = await findSwift();
+    await waitFor(() => expect(swift).toHaveAccessibleName(/, Ready$/));
+    readinessMarks(swift).forEach((mark) => expect(mark).not.toBeNull());
+  });
+
+  it.each(["movement", "combat", "reload"] as const)(
+    "shows none of them in the %s phase",
+    async (phase) => {
+      mockedApi.getGame.mockResolvedValue(readyGame(phase));
+      renderGamePage();
+
+      const swift = await findSwift();
+      // Let the effect that sets the ready state run before checking
+      await act(async () => {});
+      expect(swift).not.toHaveAccessibleName(/ready/i);
+      readinessMarks(swift).forEach((mark) => expect(mark).toBeNull());
+    }
+  );
 });

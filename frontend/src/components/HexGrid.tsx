@@ -22,6 +22,7 @@ interface HexGridProps {
   selectedTargetId?: string | null;
   pathPreviewHexes?: [number, number][];
   readyShips?: Set<string>;
+  showReadiness?: boolean;
 }
 
 interface Hex {
@@ -44,6 +45,7 @@ export function HexGrid({
   selectedTargetId = null,
   pathPreviewHexes = [],
   readyShips = new Set(),
+  showReadiness = true,
 }: HexGridProps) {
   const layout = useMemo<HexLayout>(() => ({
     hexSize,
@@ -245,6 +247,7 @@ export function HexGrid({
             isValidTarget={isValidTarget}
             isInArc={isInArc}
             isReady={isReady}
+            showReadiness={showReadiness}
             isSelectedTarget={isSelectedTarget}
           />
         );
