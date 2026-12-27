@@ -6,14 +6,12 @@ from .arc import (
     is_hex_in_broadside_arc,
 )
 from .collision import (
-    CollisionDetectionError,
-    CollisionResolution,
-    CollisionResult,
-    detect_and_resolve_collisions,
+    CollisionRecord,
     detect_collisions,
     detect_hex_occupancy,
     get_ship_hexes,
-    resolve_collision,
+    resolve_step_collisions,
+    roll_off,
 )
 from .combat import (
     HitResult,
@@ -36,7 +34,6 @@ from .fouling import (
 from .movement_executor import (
     MovementExecutionError,
     MovementExecutionResult,
-    ShipMovementState,
     calculate_stern_from_bow,
     execute_ship_forward_movement,
     execute_ship_turn,
@@ -113,7 +110,6 @@ __all__ = [
     # Movement executor
     "MovementExecutionError",
     "MovementExecutionResult",
-    "ShipMovementState",
     "calculate_stern_from_bow",
     "execute_ship_forward_movement",
     "execute_ship_turn",
@@ -122,14 +118,12 @@ __all__ = [
     "turn_left",
     "turn_right",
     # Collision detection
-    "CollisionDetectionError",
-    "CollisionResolution",
-    "CollisionResult",
-    "detect_and_resolve_collisions",
+    "CollisionRecord",
     "detect_collisions",
     "detect_hex_occupancy",
     "get_ship_hexes",
-    "resolve_collision",
+    "resolve_step_collisions",
+    "roll_off",
     # Fouling
     "FoulingResult",
     "apply_fouling",

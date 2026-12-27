@@ -1,48 +1,40 @@
-"""Collision detection and resolution for simultaneous ship movement.
+"""Collision detection and resolution for step-by-step ship movement.
 
-This module handles detecting when ships enter the same hex during movement
-and resolving which ship occupies the hex, truncating voluntary movement
-as appropriate.
+Movement is retraced one step at a time (rules 8.3.1-8.3.3). After every ship
+takes a step, ships that share a hex have collided. This module decides which
+ship keeps the contested hex and which ships move back to where they were just
+before the step.
 """
+
+from itertools import combinations
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from ..models.common import GamePhase
-from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .fouling import check_and_apply_fouling
 from .rng import RNG
 
+CollisionRule = Literal["held", "bow_over_turning_stern", "die_roll"]
 
-class CollisionDetectionError(Exception):
-    """Raised when collision detection encounters an error."""
-
-    pass
+# Tied high rollers reroll at most this many times; then the first tied ship by id stays.
+MAX_TIE_REROLLS = 10
 
 
-class CollisionResolution(BaseModel):
-    """Result of resolving a collision between ships."""
+class CollisionRecord(BaseModel):
+    """One collision between a pair of ships at one movement step."""
 
-    collision_hex: HexCoord = Field(description="Hex where collision occurred")
-    ship_ids_involved: list[str] = Field(description="All ships involved in collision")
-    occupying_ship_id: str = Field(description="Ship that ends up occupying the hex")
-    displaced_ship_ids: list[str] = Field(
-        description="Ships that must be moved back to previous position"
+    step: int = Field(ge=1, description="Movement step (from 1) at which the ships collided")
+    hexes: list[HexCoord] = Field(description="Hexes the two ships shared, in (col, row) order")
+    ship_ids: list[str] = Field(description="The two colliding ships, sorted")
+    staying_ship_ids: list[str] = Field(description="Ships of the pair that kept their step")
+    reverted_ship_ids: list[str] = Field(
+        description="Ships of the pair moved back to their position before the step"
     )
-    truncate_movement: bool = Field(
-        default=True, description="Whether to end voluntary movement for involved ships"
-    )
-
-
-class CollisionResult(BaseModel):
-    """Result of collision detection and resolution for a movement step."""
-
-    collisions: list[CollisionResolution] = Field(
-        default_factory=list, description="All collisions detected this step"
-    )
-    events: list[EventLogEntry] = Field(
-        default_factory=list, description="Event log entries for collisions"
+    rule: CollisionRule = Field(description="Rule that decided the collision")
+    rolls: dict[str, list[int]] = Field(
+        default_factory=dict,
+        description="Ship id to every d6 rolled, rerolls included; empty unless die_roll",
     )
 
 
@@ -106,205 +98,163 @@ def detect_collisions(
     return collisions
 
 
-def resolve_collision(
-    collision_hex: HexCoord,
-    ship_ids: list[str],
-    ships_before: dict[str, Ship],
-    ships_after: dict[str, Ship],
-    rng: RNG,
-    turn_number: int,
-) -> tuple[CollisionResolution, EventLogEntry]:
-    """Resolve a collision by determining which ship occupies the hex.
+def _hex_key(hex_coord: HexCoord) -> tuple[int, int]:
+    return (hex_coord.col, hex_coord.row)
 
-    Resolution logic:
-    1. If only one ship moved into the hex, it occupies the hex
-    2. If multiple ships moved into the hex, randomly determine occupant
-    3. Displaced ships are moved back to their previous position
-    4. All involved ships have their movement truncated
 
-    Args:
-        collision_hex: The hex where collision occurred
-        ship_ids: IDs of all ships involved in the collision
-        ships_before: Ship positions before movement
-        ships_after: Ship positions after movement
-        rng: Random number generator for tie-breaking
-        turn_number: Current turn number for event logging
+def roll_off(ship_ids: list[str], rng: RNG) -> tuple[str, dict[str, list[int]]]:
+    """Each ship rolls 1d6 and the highest stays; tied high rollers reroll.
+
+    Ships roll in id order. After MAX_TIE_REROLLS rerolls that still tie, the first
+    tied ship in id order stays.
 
     Returns:
-        Tuple of (collision resolution, event log entry)
-
-    Raises:
-        CollisionDetectionError: If collision resolution fails
+        The staying ship id and every roll of every ship.
     """
-    if len(ship_ids) < 2:
-        raise CollisionDetectionError(
-            f"resolve_collision called with fewer than 2 ships: {ship_ids}"
-        )
-
-    # Determine which ships moved into this hex vs already occupied it
-    ships_that_moved_here = []
-    ships_already_here = []
-
-    for ship_id in ship_ids:
-        ship_before = ships_before[ship_id]
-
-        # Check if this ship occupied this hex before movement
-        if collision_hex in get_ship_hexes(ship_before):
-            ships_already_here.append(ship_id)
-        else:
-            ships_that_moved_here.append(ship_id)
-
-    # Determine occupant based on who was here first
-    if len(ships_already_here) == 1 and len(ships_that_moved_here) >= 1:
-        # Ship that was already here stays
-        occupying_ship_id = ships_already_here[0]
-        displaced_ship_ids = ships_that_moved_here
-        resolution_method = "stationary_priority"
-
-    elif len(ships_that_moved_here) >= 2 and len(ships_already_here) == 0:
-        # Multiple ships moved into same hex - random selection
-        # Roll die to determine which ship occupies hex
-        roll = rng.roll_d6()
-        selected_index = roll % len(ships_that_moved_here)
-        occupying_ship_id = ships_that_moved_here[selected_index]
-        displaced_ship_ids = [sid for sid in ships_that_moved_here if sid != occupying_ship_id]
-        resolution_method = f"random_selection_d6={roll}"
-
-    elif len(ships_already_here) >= 2:
-        # Multiple ships were already in this hex - this shouldn't happen
-        # but handle it by picking first one
-        occupying_ship_id = ships_already_here[0]
-        displaced_ship_ids = ships_already_here[1:] + ships_that_moved_here
-        resolution_method = "multiple_stationary_fallback"
-
-    else:
-        # Fallback - shouldn't reach here but handle defensively
-        occupying_ship_id = ship_ids[0]
-        displaced_ship_ids = ship_ids[1:]
-        resolution_method = "fallback"
-
-    # Create collision resolution
-    resolution = CollisionResolution(
-        collision_hex=collision_hex,
-        ship_ids_involved=ship_ids,
-        occupying_ship_id=occupying_ship_id,
-        displaced_ship_ids=displaced_ship_ids,
-        truncate_movement=True,
-    )
-
-    # Create event log entry
-    ship_names = [ships_after[sid].name for sid in ship_ids]
-    occupying_ship_name = ships_after[occupying_ship_id].name
-
-    event = EventLogEntry(
-        turn_number=turn_number,
-        phase=GamePhase.MOVEMENT,
-        event_type="collision",
-        summary=(
-            f"Collision at {collision_hex}: ships {', '.join(ship_names)}. "
-            f"{occupying_ship_name} occupies hex, others displaced. "
-            f"Voluntary movement ends for all involved ships."
-        ),
-        metadata={
-            "collision_hex": {"col": collision_hex.col, "row": collision_hex.row},
-            "ship_ids_involved": ship_ids,
-            "occupying_ship_id": occupying_ship_id,
-            "displaced_ship_ids": displaced_ship_ids,
-            "resolution_method": resolution_method,
-        },
-    )
-
-    return resolution, event
+    contenders = sorted(ship_ids)
+    rolls: dict[str, list[int]] = {ship_id: [] for ship_id in contenders}
+    for _ in range(MAX_TIE_REROLLS + 1):
+        for ship_id in contenders:
+            rolls[ship_id].append(rng.roll_d6())
+        high = max(rolls[ship_id][-1] for ship_id in contenders)
+        contenders = [ship_id for ship_id in contenders if rolls[ship_id][-1] == high]
+        if len(contenders) == 1:
+            break
+    return contenders[0], rolls
 
 
-def apply_collision_resolution(
+Outcome = tuple[CollisionRule, list[str], dict[str, list[int]]]
+
+
+def _resolve_entry(
+    hex_coord: HexCoord, group: list[str], ships: dict[str, Ship], turning: set[str], rng: RNG
+) -> Outcome:
+    """Decide a hex that no ship of the group held before the step (rules 2 and 3)."""
+    bows = [s for s in group if ships[s].bow_hex == hex_coord]
+    turning_sterns = [s for s in group if s in turning and ships[s].stern_hex == hex_coord]
+    if len(bows) == 1 and len(turning_sterns) == len(group) - 1:
+        return "bow_over_turning_stern", bows, {}
+    winner, rolls = roll_off(group, rng)
+    return "die_roll", [winner], rolls
+
+
+def _resolve_pair(
+    pair: list[str],
+    contested: list[HexCoord],
+    before: dict[str, Ship],
     ships: dict[str, Ship],
-    ships_before: dict[str, Ship],
-    resolution: CollisionResolution,
-) -> dict[str, Ship]:
-    """Apply collision resolution by moving displaced ships back to previous positions.
-
-    Args:
-        ships: Current ship positions (after movement)
-        ships_before: Ship positions before movement (to restore displaced ships)
-        resolution: Collision resolution to apply
-
-    Returns:
-        Updated ships dictionary with displaced ships moved back
-    """
-    updated_ships = ships.copy()
-
-    # Move displaced ships back to their previous positions
-    for ship_id in resolution.displaced_ship_ids:
-        if ship_id in ships_before:
-            # Restore ship to previous position
-            previous_ship = ships_before[ship_id]
-            updated_ships[ship_id] = previous_ship.model_copy(deep=True)
-
-    return updated_ships
-
-
-def detect_and_resolve_collisions(
-    ships_before: dict[str, Ship],
-    ships_after: dict[str, Ship],
+    turning: set[str],
     rng: RNG,
-    turn_number: int,
-) -> tuple[dict[str, Ship], CollisionResult]:
-    """Detect and resolve all collisions from a movement step.
+) -> Outcome:
+    """Decide a collision of two ships (rule 1, else rules 2 and 3)."""
+    holders = [s for s in pair if get_ship_hexes(before[s]) & set(contested)]
+    if len(holders) == 2:
+        return "held", [], {}  # head-on: each held one of the contested hexes
+    if holders:
+        return "held", holders, {}
+    # Each step brings a ship into one new hex, so two ships that held none of
+    # their shared hexes both entered the same single hex.
+    return _resolve_entry(contested[0], pair, ships, turning, rng)
 
-    This includes:
-    1. Detecting collisions
-    2. Resolving which ship occupies the collision hex
-    3. Checking for fouling between colliding ships
-    4. Applying fouled status if fouling occurs
+
+def _resolve_crowded_hex(
+    hex_coord: HexCoord,
+    group: list[str],
+    before: dict[str, Ship],
+    ships: dict[str, Ship],
+    turning: set[str],
+    rng: RNG,
+) -> Outcome:
+    """Decide a hex that three or more ships share."""
+    holders = [s for s in group if hex_coord in get_ship_hexes(before[s])]
+    if len(holders) == 1:
+        return "held", holders, {}
+    return _resolve_entry(hex_coord, group, ships, turning, rng)
+
+
+def _overlapping_pairs(ships: dict[str, Ship]) -> list[tuple[str, str]]:
+    pairs: set[tuple[str, str]] = set()
+    for ship_ids in detect_hex_occupancy(ships).values():
+        pairs.update(combinations(sorted(ship_ids), 2))
+    return sorted(pairs)
+
+
+def resolve_step_collisions(
+    step: int,
+    before: dict[str, Ship],
+    after: dict[str, Ship],
+    turning: set[str],
+    rng: RNG,
+) -> tuple[dict[str, Ship], list[CollisionRecord]]:
+    """Resolve every collision after all ships take one movement step.
+
+    Pairs of overlapping ships are resolved in ship-id order, one record per pair:
+
+    1. Held: a ship that held a contested hex before the step keeps it and the
+       other reverts; if each held one of the contested hexes, both revert.
+    2. Bow over turning stern: a bow entering the hex beats a stern that entered
+       it in a turn.
+    3. Die roll: the highest d6 stays (see roll_off).
+
+    A hex shared by three or more ships is decided among all of them at once. A
+    reverting ship goes back to its position from before the step; if that
+    position overlaps a ship that entered it this step, that is a new collision.
+    Resolution repeats until no two ships overlap.
 
     Args:
-        ships_before: Ship positions before movement step
-        ships_after: Ship positions after movement step
-        rng: Random number generator for collision resolution
-        turn_number: Current turn number for event logging
+        step: The movement step number (from 1)
+        before: All ships as they were before the step
+        after: All ships after the step, before any collision is resolved
+        turning: Ids of the ships whose step was a turn
+        rng: Random number generator for die rolls
 
     Returns:
-        Tuple of (resolved ship positions, collision result)
+        The ships with collisions resolved, and the collision records in order.
     """
-    # Detect collisions
-    collisions = detect_collisions(ships_before, ships_after)
+    ships = dict(after)
+    records: list[CollisionRecord] = []
 
-    if not collisions:
-        # No collisions
-        return ships_after, CollisionResult()
+    while pairs := _overlapping_pairs(ships):
+        for a, b in pairs:
+            contested = sorted(get_ship_hexes(ships[a]) & get_ship_hexes(ships[b]), key=_hex_key)
+            if not contested:
+                continue  # an earlier revert in this pass separated them
 
-    # Resolve each collision
-    collision_resolutions: list[CollisionResolution] = []
-    events: list[EventLogEntry] = []
-    resolved_ships = ships_after.copy()
+            crowded = None
+            for hex_coord in contested:
+                occupants = sorted(s for s in ships if hex_coord in get_ship_hexes(ships[s]))
+                if len(occupants) > 2:
+                    crowded = (hex_coord, occupants)
+                    break
 
-    for collision_hex, ship_ids in collisions:
-        resolution, event = resolve_collision(
-            collision_hex=collision_hex,
-            ship_ids=ship_ids,
-            ships_before=ships_before,
-            ships_after=ships_after,
-            rng=rng,
-            turn_number=turn_number,
-        )
+            if crowded is None:
+                group = [a, b]
+                rule, staying, rolls = _resolve_pair(group, contested, before, ships, turning, rng)
+                pair_hexes = {(a, b): contested}
+            else:
+                hex_coord, group = crowded
+                rule, staying, rolls = _resolve_crowded_hex(
+                    hex_coord, group, before, ships, turning, rng
+                )
+                pair_hexes = {
+                    (x, y): sorted(get_ship_hexes(ships[x]) & get_ship_hexes(ships[y]), key=_hex_key)
+                    for x, y in combinations(group, 2)
+                }
 
-        collision_resolutions.append(resolution)
-        events.append(event)
+            for (x, y), shared in pair_hexes.items():
+                records.append(
+                    CollisionRecord(
+                        step=step,
+                        hexes=shared,
+                        ship_ids=[x, y],
+                        staying_ship_ids=[s for s in (x, y) if s in staying],
+                        reverted_ship_ids=[s for s in (x, y) if s not in staying],
+                        rule=rule,
+                        rolls={s: rolls[s] for s in (x, y) if s in rolls},
+                    )
+                )
+            for ship_id in group:
+                if ship_id not in staying:
+                    ships[ship_id] = before[ship_id]
 
-        # Apply resolution (move displaced ships back)
-        resolved_ships = apply_collision_resolution(
-            ships=resolved_ships, ships_before=ships_before, resolution=resolution
-        )
-
-        # Check for fouling between colliding ships
-        resolved_ships, fouling_result = check_and_apply_fouling(
-            ship_ids=ship_ids, ships=resolved_ships, rng=rng, turn_number=turn_number
-        )
-
-        # Add fouling events to event log
-        events.extend(fouling_result.events)
-
-    result = CollisionResult(collisions=collision_resolutions, events=events)
-
-    return resolved_ships, result
+    return ships, records
