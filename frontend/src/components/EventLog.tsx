@@ -259,8 +259,9 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
                         {/* Summary */}
                         <div style={{ lineHeight: "1.5" }}>{event.summary}</div>
 
-                        {/* Broadside results */}
-                        {event.event_type === "broadside_fire" && (
+                        {/* Broadside results, and the damage that lands when combat ends */}
+                        {(event.event_type === "broadside_fire" ||
+                          event.event_type === "damage_applied") && (
                           <BroadsideDetails metadata={event.metadata} />
                         )}
 
@@ -315,18 +316,31 @@ const BROADSIDE_LOSSES = [
   ["Guns", "guns_lost"],
 ] as const;
 
-// The aim, what the target lost and the target's state after a broadside, from
-// the event's metadata. Events without the loss keys (older games) show the raw
-// hits and casualties instead. Each field shows only when the metadata has it.
+// ["Hull -2", "Crew -2"] from [name, amount] pairs, leaving out zeros
+function lossList(losses: [string, unknown][]): string[] {
+  return losses.filter(([, lost]) => lost !== 0).map(([name, lost]) => `${name} -${lost}`);
+}
+
+// The aim, what the target lost and the target's state after a broadside or after
+// combat ends, from the event's metadata. A pending broadside shows the losses it
+// rolled, which land at the end of combat. Events without the loss keys (older
+// games) show the raw hits and casualties instead. Each field shows only when the
+// metadata has it.
 function BroadsideDetails({ metadata }: { metadata?: Record<string, unknown> }) {
   if (!metadata) return null;
 
   const details: string[] = [];
-  if (BROADSIDE_LOSSES.every(([, key]) => typeof metadata[key] === "number")) {
+  if (metadata.pending === true) {
     if (typeof metadata.aim === "string") details.push(`Aimed at ${metadata.aim}`);
-    const losses = BROADSIDE_LOSSES.filter(([, key]) => metadata[key] !== 0).map(
-      ([name, key]) => `${name} -${metadata[key]}`
-    );
+    const rolled = lossList([
+      [metadata.aim === "rigging" ? "Rigging" : "Hull", metadata.hits ?? 0],
+      ["Crew", metadata.crew_casualties ?? 0],
+      ["Guns", metadata.gun_damage ?? 0],
+    ]);
+    details.push(`Rolled: ${rolled.join(", ") || "no damage"} at end of combat`);
+  } else if (BROADSIDE_LOSSES.every(([, key]) => typeof metadata[key] === "number")) {
+    if (typeof metadata.aim === "string") details.push(`Aimed at ${metadata.aim}`);
+    const losses = lossList(BROADSIDE_LOSSES.map(([name, key]) => [name, metadata[key]]));
     details.push(...(losses.length > 0 ? losses : ["No damage"]));
   } else {
     if (typeof metadata.hits === "number") details.push(`Hits: ${metadata.hits}`);

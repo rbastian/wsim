@@ -138,9 +138,9 @@ The engine must support the MVP phases:
 ### Phase: Combat
 - Determine legal targets per broadside
 - Enforce closest-target rule
-- Resolve hits via data-driven tables
-- Apply damage to hull/crew/guns/rigging
-- Mark struck ships
+- Resolve hits via data-driven tables when a broadside fires; record it as pending
+- Fire is simultaneous: when both sides are done firing, apply the summed pending damage to hull/crew/guns/rigging, once per target
+- Mark struck ships; ships of both sides striking in one phase is a draw
 
 ### Phase: Reload
 - Update broadside load state
@@ -218,6 +218,11 @@ Two approaches:
 - `POST /games/{game_id}/turns/{turn}/combat/fire`
 - Request: `{ "ship_id": "...", "broadside": "L", "target_ship_id": "...", "aim": "hull" }`
 - Response: `{ "state": {...}, "events": [...] }`
+- The dice roll at fire; the damage is pending until combat ends
+- `POST /games/{game_id}/turns/{turn}/combat/done`
+- Request: `{ "side": "P1" }`
+- Response: `{ "state": {...}, "events": [...] }`
+- When both sides are done, combat ends: pending damage is applied, broadsides reload, victory is checked, and the phase becomes reload
 
 **B) Auto-resolve combat**
 - `POST /games/{game_id}/turns/{turn}/resolve/combat`
@@ -228,6 +233,7 @@ MVP recommendation: **A)** (player-driven firing) because it matches tabletop de
 #### Reload
 - `POST /games/{game_id}/turns/{turn}/resolve/reload`
 - Response: `{ "state": {...}, "events": [...] }`
+- Kept for compatibility: refused until both sides are done firing
 
 #### Advance turn
 - `POST /games/{game_id}/turns/{turn}/advance`

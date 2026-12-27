@@ -22,30 +22,52 @@ describe("PhaseActionButton in the combat phase", () => {
     vi.clearAllMocks();
   });
 
-  it("reads End combat, ends combat with one click, then offers the next turn", async () => {
+  it("offers Done firing for each side and ends combat when both are done", async () => {
     const user = userEvent.setup();
     const combat = makeGame({ phase: "combat", turn_number: 3 });
-    mockedApi.resolveReload.mockResolvedValue({
-      state: { ...combat, phase: "reload" },
-      events: [],
-    });
+    const p1Done = { ...combat, combat_done: { P1: true, P2: false } };
+    mockedApi.finishCombat
+      .mockResolvedValueOnce({ state: p1Done, events: [] })
+      .mockResolvedValueOnce({
+        state: { ...combat, phase: "reload", combat_done: { P1: true, P2: true } },
+        events: [],
+      });
     render(<Harness initial={combat} />);
+    expect(screen.queryByRole("button", { name: /end combat/i })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: /end combat/i }));
+    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
 
-    expect(mockedApi.resolveReload).toHaveBeenCalledWith(combat.id, 3);
+    expect(mockedApi.finishCombat).toHaveBeenCalledWith(combat.id, 3, "P1");
+    expect(await screen.findByRole("button", { name: "P1 done" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "P2: Done firing" }));
+
+    expect(mockedApi.finishCombat).toHaveBeenCalledWith(combat.id, 3, "P2");
     expect(
       await screen.findByRole("button", { name: /advance to turn 4/i })
     ).toBeEnabled();
   });
 
-  it("shows Ending combat while the request runs", async () => {
+  it("disables the Done firing buttons while a request runs", async () => {
     const user = userEvent.setup();
-    mockedApi.resolveReload.mockReturnValue(new Promise(() => {}));
+    mockedApi.finishCombat.mockReturnValue(new Promise(() => {}));
     render(<Harness initial={makeGame({ phase: "combat" })} />);
 
-    await user.click(screen.getByRole("button", { name: /end combat/i }));
+    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
 
-    expect(screen.getByRole("button", { name: /ending combat/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "P1: Done firing" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "P2: Done firing" })).toBeDisabled();
+  });
+
+  it("shows the error when Done firing fails", async () => {
+    const user = userEvent.setup();
+    mockedApi.finishCombat.mockRejectedValue(new Error("Cannot finish firing in phase reload"));
+    render(<Harness initial={makeGame({ phase: "combat" })} />);
+
+    await user.click(screen.getByRole("button", { name: "P2: Done firing" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Cannot finish firing in phase reload"
+    );
   });
 });

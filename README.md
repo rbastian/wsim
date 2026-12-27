@@ -234,11 +234,12 @@ an Unfouling Phase (see Fouling below); the game screen does not show it yet.
 - The UI highlights the firing arc and legal targets
 - Select a target (only closest enemies are legal)
 - Choose aim point (Hull or Rigging)
-- Click "Fire" to resolve the shot
-- Damage is applied and shown in the event log
+- Click "Fire" to roll the shot
+- The event log shows the rolled losses "at end of combat"; fire is simultaneous, so no damage lands yet
 
 **After all desired shots:**
-- Click "End combat" to advance (also if you fire no shots)
+- Each side clicks "Done firing" (also if it fires no shots)
+- When both sides are done, the damage of every broadside lands at once and the broadsides reload; if ships of both sides strike, the game is a draw
 
 #### 4. Reload Phase (Orange)
 
@@ -320,7 +321,7 @@ This is a simplified summary. For complete rules, see the Tournament Edition Rul
 1. Unfouling - Rolls to free fouled ships (only when ships are fouled)
 2. Planning - Secret order entry
 3. Movement - Simultaneous execution
-4. Combat - Sequential broadside firing
+4. Combat - Simultaneous broadside firing
 5. Reload - Restore fired broadsides
 
 ### Movement Rules
@@ -336,8 +337,8 @@ This is a simplified summary. For complete rules, see the Tournament Edition Rul
 - Can only fire at enemies in broadside arc
 - Must fire at closest enemy in arc
 - Roll on hit tables (data-driven)
-- Damage applied to appropriate track
-- Ships with 0 hull strike colors
+- Fire is simultaneous: damage is applied to the appropriate track when both sides are done firing
+- Ships with 0 hull strike colors; if both sides strike in one phase, the game is a draw
 
 ### Fouling
 

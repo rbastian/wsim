@@ -186,7 +186,7 @@ MVP phases per turn:
 2. Choose broadside L/R
 3. System shows legal target(s) (closest-target rule)
 4. Choose target and aim (hull/rigging)
-5. Resolve hits and apply damage
+5. Roll the hits at once; fire within a combat phase is simultaneous, so the damage of every broadside is applied when both sides are done firing (broadsides on one target are summed and capped once; both sides striking in one phase is a draw)
 
 **Acceptance Criteria**
 - Closest-target rule enforced

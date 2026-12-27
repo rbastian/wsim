@@ -3,6 +3,8 @@
 import type {
   AdvanceTurnResponse,
   BroadsideArcResponse,
+  CombatDoneRequest,
+  CombatDoneResponse,
   CreateGameRequest,
   CreateGameResponse,
   FireBroadsideRequest,
@@ -170,6 +172,12 @@ export const api = {
         body: JSON.stringify(request),
       }
     ),
+
+  finishCombat: (gameId: string, turn: number, side: Side) =>
+    fetchJson<CombatDoneResponse>(`/games/${gameId}/turns/${turn}/combat/done`, {
+      method: "POST",
+      body: JSON.stringify({ side } satisfies CombatDoneRequest),
+    }),
 
   // Broadside arc and targeting info
   getBroadsideArc: (gameId: string, shipId: string, broadside: "L" | "R") =>

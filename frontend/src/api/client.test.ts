@@ -412,6 +412,22 @@ describe('API Client', () => {
       )
       expect(result).toEqual(mockResponse)
     })
+
+    it('should post a side as done firing', async () => {
+      const mockResponse = { state: { id: 'game-123' }, events: [] }
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => mockResponse,
+      })
+
+      const result = await api.finishCombat('game-123', 3, 'P1')
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8000/games/game-123/turns/3/combat/done',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ side: 'P1' }) })
+      )
+      expect(result).toEqual(mockResponse)
+    })
   })
 
   describe('ApiError', () => {

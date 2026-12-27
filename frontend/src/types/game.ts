@@ -81,6 +81,19 @@ export interface UnfoulingAttempt {
   cut_rigging: boolean;
 }
 
+// A broadside fired this combat phase; its rolled damage lands when combat ends
+export interface PendingBroadside {
+  firing_ship_id: string;
+  broadside: Broadside;
+  target_ship_id: string;
+  aim: AimPoint;
+  hits: number;
+  crew_casualties: number;
+  gun_damage: number;
+  range: number;
+  range_bracket: string;
+}
+
 export interface Game {
   id: string;
   scenario_id: string;
@@ -94,6 +107,8 @@ export interface Game {
   p2_orders: TurnOrders | null;
   unfouling_done: Record<"P1" | "P2", boolean>;
   unfouling_attempts: UnfoulingAttempt[];
+  pending_broadsides: PendingBroadside[];
+  combat_done: Record<"P1" | "P2", boolean>;
   event_log: EventLogEntry[];
   turn_limit: number | null;
   victory_condition: string;
@@ -215,6 +230,15 @@ export interface FireBroadsideRequest {
 }
 
 export interface FireBroadsideResponse {
+  state: Game;
+  events: EventLogEntry[];
+}
+
+export interface CombatDoneRequest {
+  side: Side;
+}
+
+export interface CombatDoneResponse {
   state: Game;
   events: EventLogEntry[];
 }

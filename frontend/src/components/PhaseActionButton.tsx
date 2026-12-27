@@ -1,8 +1,8 @@
 // Phase action button with phase transition logic
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { api } from "../api/client";
-import type { Game } from "../types/game";
+import type { Game, Side } from "../types/game";
 
 interface PhaseActionButtonProps {
   game: Game;
@@ -32,15 +32,16 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
     }
   };
 
-  const handleResolveReload = async () => {
+  // Combat ends when both sides are done firing
+  const handleFinishCombat = async (side: Side) => {
     try {
       setLoading(true);
       setError(null);
-      const response = await api.resolveReload(game.id, game.turn_number);
+      const response = await api.finishCombat(game.id, game.turn_number, side);
       onGameUpdate(response.state);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to resolve reload");
-      console.error("Failed to resolve reload:", err);
+      setError(err instanceof Error ? err.message : "Failed to finish firing");
+      console.error("Failed to finish firing:", err);
     } finally {
       setLoading(false);
     }
@@ -70,10 +71,6 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
     );
   };
 
-  const canResolveReload = () => {
-    return game.phase === "combat";
-  };
-
   const canAdvanceTurn = () => {
     return game.phase === "reload";
   };
@@ -83,8 +80,6 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
       switch (game.phase) {
         case "planning":
           return "Resolving...";
-        case "combat":
-          return "Ending combat...";
         case "reload":
           return "Advancing...";
         default:
@@ -97,8 +92,6 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
         return "Unfouling";
       case "planning":
         return "Resolve Movement ➜";
-      case "combat":
-        return "End combat ➜";
       case "reload":
         return `Advance to Turn ${game.turn_number + 1} ➜`;
       case "movement":
@@ -113,9 +106,6 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
       case "planning":
         handleResolveMovement();
         break;
-      case "combat":
-        handleResolveReload();
-        break;
       case "reload":
         handleAdvanceTurn();
         break;
@@ -128,8 +118,6 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
     switch (game.phase) {
       case "planning":
         return canResolveMovement() && !loading;
-      case "combat":
-        return canResolveReload() && !loading;
       case "reload":
         return canAdvanceTurn() && !loading;
       default:
@@ -145,51 +133,74 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
     );
   };
 
+  // Look and hover effect shared by the phase button and the Done firing buttons
+  const buttonProps = (enabled: boolean) => ({
+    disabled: !enabled,
+    "aria-disabled": !enabled,
+    style: {
+      padding: '14px 32px',
+      fontFamily: "'Cinzel', serif",
+      fontSize: '16px',
+      fontWeight: 700,
+      textTransform: 'uppercase',
+      letterSpacing: '1px',
+      background: enabled ? '#2c1810' : '#d4c5a9',
+      color: enabled ? '#f2ebdc' : '#8b7d6b',
+      border: `2px solid ${enabled ? '#2c1810' : '#8b7355'}`,
+      borderRadius: '6px',
+      cursor: enabled ? 'pointer' : 'not-allowed',
+      transition: 'all 0.3s',
+      position: 'relative',
+      overflow: 'hidden',
+      opacity: enabled ? 1 : 0.6,
+    } as const,
+    onMouseEnter: (e: MouseEvent<HTMLButtonElement>) => {
+      if (enabled) {
+        e.currentTarget.style.background = '#5a4a3a';
+        e.currentTarget.style.borderColor = '#5a4a3a';
+        e.currentTarget.style.transform = 'translateY(-2px)';
+        e.currentTarget.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.3)';
+      }
+    },
+    onMouseLeave: (e: MouseEvent<HTMLButtonElement>) => {
+      if (enabled) {
+        e.currentTarget.style.background = '#2c1810';
+        e.currentTarget.style.borderColor = '#2c1810';
+        e.currentTarget.style.transform = 'translateY(0)';
+        e.currentTarget.style.boxShadow = 'none';
+      }
+    },
+  });
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
-      <button
-        className={`phase-action-button ${bothPlayersReady() ? 'ready-to-advance' : ''}`}
-        onClick={handleClick}
-        disabled={!isEnabled()}
-        // Unfouling is finished in the unfouling panel, not with this button
-        aria-label={game.phase === "unfouling" ? "Finish unfouling in the panel" : getButtonText()}
-        aria-disabled={!isEnabled()}
-        style={{
-          padding: '14px 32px',
-          fontFamily: "'Cinzel', serif",
-          fontSize: '16px',
-          fontWeight: 700,
-          textTransform: 'uppercase',
-          letterSpacing: '1px',
-          background: isEnabled() ? '#2c1810' : '#d4c5a9',
-          color: isEnabled() ? '#f2ebdc' : '#8b7d6b',
-          border: `2px solid ${isEnabled() ? '#2c1810' : '#8b7355'}`,
-          borderRadius: '6px',
-          cursor: isEnabled() ? 'pointer' : 'not-allowed',
-          transition: 'all 0.3s',
-          position: 'relative',
-          overflow: 'hidden',
-          opacity: isEnabled() ? 1 : 0.6,
-        }}
-        onMouseEnter={(e) => {
-          if (isEnabled()) {
-            e.currentTarget.style.background = '#5a4a3a';
-            e.currentTarget.style.borderColor = '#5a4a3a';
-            e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.3)';
-          }
-        }}
-        onMouseLeave={(e) => {
-          if (isEnabled()) {
-            e.currentTarget.style.background = '#2c1810';
-            e.currentTarget.style.borderColor = '#2c1810';
-            e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = 'none';
-          }
-        }}
-      >
-        {getButtonText()}
-      </button>
+      {game.phase === "combat" ? (
+        <div style={{ display: 'flex', gap: '8px' }}>
+          {(["P1", "P2"] as const).map((side) => {
+            const done = game.combat_done[side];
+            return (
+              <button
+                key={side}
+                className="phase-action-button"
+                onClick={() => handleFinishCombat(side)}
+                {...buttonProps(!done && !loading)}
+              >
+                {done ? `${side} done` : `${side}: Done firing`}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <button
+          className={`phase-action-button ${bothPlayersReady() ? 'ready-to-advance' : ''}`}
+          onClick={handleClick}
+          // Unfouling is finished in the unfouling panel, not with this button
+          aria-label={game.phase === "unfouling" ? "Finish unfouling in the panel" : getButtonText()}
+          {...buttonProps(isEnabled())}
+        >
+          {getButtonText()}
+        </button>
+      )}
 
       {/* Error display */}
       {error && (

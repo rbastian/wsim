@@ -20,6 +20,26 @@ const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
 const DRIFT_SUMMARY = "FS Vengeur drifted 1 hex";
 const FIRE_SUMMARY =
   "HMS Swift fired L broadside at FS Vengeur (aiming at hull): 4 hits, 2 crew casualties";
+const PENDING_FIRE_SUMMARY =
+  "HMS Swift fired L broadside at FS Vengeur (aimed at hull): Hull -4, Crew -3 at end of combat";
+const DAMAGE_SUMMARY = "FS Vengeur takes Hull -4, Crew -3 (from HMS Swift)";
+
+function damageEvent() {
+  return makeEvent({
+    phase: "combat",
+    event_type: "damage_applied",
+    summary: DAMAGE_SUMMARY,
+    metadata: {
+      target_ship_id: "p2_frigate",
+      hull_lost: 4,
+      rigging_lost: 0,
+      crew_lost: 3,
+      guns_lost: 0,
+      firing_ship_ids: ["p1_frigate"],
+      target_state_after: { hull: 8, rigging: 10, crew: 7, guns_L: 10, guns_R: 10, struck: false },
+    },
+  });
+}
 
 function twoTurnLog() {
   return [
@@ -207,6 +227,142 @@ describe("GamePage event log", () => {
     expect(within(log).queryByText(/Crew casualties:/)).toBeNull();
   });
 
+  it("shows a pending broadside's rolled losses at end of combat, never Hits:", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({
+            phase: "combat",
+            event_type: "broadside_fire",
+            summary: PENDING_FIRE_SUMMARY,
+            metadata: { aim: "hull", hits: 2, crew_casualties: 2, gun_damage: 0, pending: true },
+          }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(within(fireEntry).getByText("Aimed at hull")).toBeInTheDocument();
+    expect(
+      within(fireEntry).getByText("Rolled: Hull -2, Crew -2 at end of combat")
+    ).toBeInTheDocument();
+    expect(within(fireEntry).queryByText(/Hits:/)).toBeNull();
+    expect(within(fireEntry).queryByText(/Crew casualties:/)).toBeNull();
+  });
+
+  it("says a pending broadside rolled no damage", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({
+            phase: "combat",
+            event_type: "broadside_fire",
+            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at rigging): no damage at end of combat",
+            metadata: { aim: "rigging", hits: 0, crew_casualties: 0, gun_damage: 0, pending: true },
+          }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(within(fireEntry).getByText("Rolled: no damage at end of combat")).toBeInTheDocument();
+    expect(within(fireEntry).queryByText(/Hits:/)).toBeNull();
+  });
+
+  it("shows what a target lost when combat ends", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({ phase: "reload", event_log: [damageEvent()] })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const entry = within(log).getAllByRole("listitem")[0];
+    expect(within(entry).getByText(DAMAGE_SUMMARY)).toBeInTheDocument();
+    expect(within(entry).getByText("Hull -4")).toBeInTheDocument();
+    expect(within(entry).getByText("Crew -3")).toBeInTheDocument();
+    expect(within(entry).getByText("Target after: Hull 8, Rigging 10, Crew 7")).toBeInTheDocument();
+    expect(within(entry).queryByText(/Aimed at/)).toBeNull();
+  });
+
+  it("leaves the target's hull alone after a fire and lands it when combat ends", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({ phase: "combat" });
+    const fired: Game = {
+      ...before,
+      ships: { ...before.ships, p1_frigate: { ...before.ships.p1_frigate, load_L: "E" } },
+      event_log: [
+        makeEvent({
+          phase: "combat",
+          event_type: "broadside_fire",
+          summary: PENDING_FIRE_SUMMARY,
+          metadata: { aim: "hull", hits: 4, crew_casualties: 3, gun_damage: 0, pending: true },
+        }),
+      ],
+    };
+    const p1Done: Game = { ...fired, combat_done: { P1: true, P2: false } };
+    const ended: Game = {
+      ...p1Done,
+      phase: "reload",
+      combat_done: { P1: true, P2: true },
+      ships: { ...fired.ships, p2_frigate: { ...fired.ships.p2_frigate, hull: 8, crew: 7 } },
+      event_log: [
+        ...fired.event_log,
+        damageEvent(),
+        makeEvent({ phase: "reload", event_type: "reload", summary: "HMS Swift: Reloaded broadside(s) L with roundshot" }),
+      ],
+    };
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.getBroadsideArc.mockResolvedValue({
+      arc_hexes: [],
+      ships_in_arc: ["p2_frigate"],
+      valid_targets: ["p2_frigate"],
+      closest_distance: 2,
+    });
+    mockedApi.fireBroadside.mockResolvedValue({ state: fired, events: [] });
+    mockedApi.finishCombat
+      .mockResolvedValueOnce({ state: p1Done, events: [] })
+      .mockResolvedValueOnce({ state: ended, events: ended.event_log.slice(1) });
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(await screen.findByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await screen.findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(screen.getByRole("button", { name: /^Fire port broadside/ }));
+
+    const log = await findEventLog();
+    expect(
+      await within(log).findByText("Rolled: Hull -4, Crew -3 at end of combat")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^FS Vengeur, P2, Hull 12/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
+    await user.click(await screen.findByRole("button", { name: "P2: Done firing" }));
+
+    expect(await screen.findByRole("button", { name: /^FS Vengeur, P2, Hull 8/ })).toBeInTheDocument();
+    expect(within(log).getByText(DAMAGE_SUMMARY)).toBeInTheDocument();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent(DAMAGE_SUMMARY));
+  });
+
+  it("disables fire controls for a side that is done firing, with the reason", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({ phase: "combat", combat_done: { P1: true, P2: false } })
+    );
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+
+    expect(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ })).toBeDisabled();
+    expect(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ })).toBeDisabled();
+    expect(within(shipPanel()).getByText("P1 is done firing")).toBeInTheDocument();
+  });
+
   it("collapses and expands with a named button", async () => {
     const user = userEvent.setup();
     mockedApi.getGame.mockResolvedValue(makeGame({ event_log: twoTurnLog() }));
@@ -323,7 +479,7 @@ describe("GamePage event log", () => {
 });
 
 const END_REASON = "FS Vengeur struck its colours";
-const PHASE_BUTTON = /resolve movement|end combat|advance to turn|movement complete|continue/i;
+const PHASE_BUTTON = /resolve movement|done firing|advance to turn|movement complete|continue/i;
 
 function endedGame(overrides: Partial<Game> = {}): Game {
   const game = makeGame({ phase: "combat", game_ended: true, winner: "P1" });
@@ -370,6 +526,23 @@ describe("GamePage after the game ends", () => {
     expect(screen.queryByRole("button", { name: /mark orders as ready/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /fire .* broadside/i })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: /select broadside/i })).toBeNull();
+  });
+
+  it("shows DRAW! and the reason when both sides struck", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      endedGame({
+        winner: null,
+        event_log: [
+          makeEvent({ phase: "combat", event_type: "game_end", summary: "Both sides struck: draw" }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const heading = await screen.findByRole("heading", { name: "DRAW!" });
+    expect(
+      within(heading.parentElement as HTMLElement).getByText("Both sides struck: draw")
+    ).toBeInTheDocument();
   });
 
   it("names the struck ship when the log has no game_end event", async () => {
