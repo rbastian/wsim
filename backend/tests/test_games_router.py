@@ -2470,7 +2470,9 @@ class TestSimultaneousFire:
 
         damage = [e for e in events if e["event_type"] == "damage_applied"]
         assert len(damage) == 1
-        assert damage[0]["summary"] == "FS Tempete takes Hull -4, Crew -2 (from HMS Arrow, HMS Kite)"
+        assert (
+            damage[0]["summary"] == "FS Tempete takes Hull -4, Crew -2 (from HMS Arrow, HMS Kite)"
+        )
         metadata = damage[0]["metadata"]
         assert (metadata["hull_lost"], metadata["crew_lost"]) == (4, 2)
         assert metadata["firing_ship_ids"] == ["p1_frigate_1", "p1_brig_1"]
