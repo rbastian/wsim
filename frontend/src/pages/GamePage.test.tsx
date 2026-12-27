@@ -704,11 +704,11 @@ describe("GamePage map scale", () => {
   const MAP_AREA = { width: 1600, height: 650 };
   const HEX_SIZE = 38;
 
-  // jsdom does no layout, so give the map container the size of a 1600x1000 window's map area
-  function stubMapArea() {
+  // jsdom does no layout, so give the map container a size; the default is a 1600x1000 window's map area
+  function stubMapArea(area = MAP_AREA) {
     const size = (dim: "width" | "height") =>
       function (this: HTMLElement) {
-        return this.classList.contains("hex-map-container") ? MAP_AREA[dim] : 0;
+        return this.classList.contains("hex-map-container") ? area[dim] : 0;
       };
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(size("width"));
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(size("height"));
@@ -800,5 +800,25 @@ describe("GamePage map scale", () => {
     expect(svg).toHaveAttribute("height", "100%");
     expect(mapContainer().scrollLeft).toBe(0);
     expect(mapContainer().scrollTop).toBe(0);
+  });
+
+  it("keeps a map that scrolls only vertically centred horizontally", async () => {
+    // A 1600x1000 window's map area with the game-over banner showing
+    stubMapArea({ width: 1600, height: 475 });
+    mockedApi.getGame.mockResolvedValue(makeGame({ map_width: 25, map_height: 20 }));
+    renderGamePage();
+    await screen.findByRole("button", { name: /^HMS Swift, P1/ });
+
+    expect(mapContainer().style.justifyContent).toBe("center");
+    expect(mapContainer().style.alignItems).toBe("flex-start");
+  });
+
+  it("keeps a map that scrolls only horizontally centred vertically", async () => {
+    mockedApi.getGame.mockResolvedValue(crossingGame());
+    renderGamePage();
+    await screen.findByRole("button", { name: /^HMS Wasp, P1/ });
+
+    expect(mapContainer().style.justifyContent).toBe("flex-start");
+    expect(mapContainer().style.alignItems).toBe("center");
   });
 });

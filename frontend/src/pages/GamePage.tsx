@@ -33,7 +33,8 @@ function gameEndReasons(game: Game): string[] {
 const MAP_HEX_SIZE = 38;
 const MAP_LAYOUT = mapLayout(MAP_HEX_SIZE);
 
-// How the map is drawn in a container of the given size; pixelSize is set only when the map scrolls
+// How the map is drawn in a container of the given size; pixelSize is set only when the map scrolls,
+// and scrollsX and scrollsY say which axes scroll
 function mapView(game: Game, containerWidth: number, containerHeight: number) {
   const units = mapPixelSize(game.map_width, game.map_height, MAP_HEX_SIZE);
   const { scale, scrollsX, scrollsY } = computeMapScale(
@@ -42,7 +43,7 @@ function mapView(game: Game, containerWidth: number, containerHeight: number) {
   const pixelSize = scrollsX || scrollsY
     ? { width: Math.round(units.width * scale), height: Math.round(units.height * scale) }
     : null;
-  return { scale, pixelSize };
+  return { scale, pixelSize, scrollsX, scrollsY };
 }
 
 export function GamePage() {
@@ -363,7 +364,8 @@ export function GamePage() {
   // Convert ships record to array
   const ships: Ship[] = Object.values(game.ships);
   const selectedShip = selectedShipId ? game.ships[selectedShipId] : null;
-  const { pixelSize: mapPixels } = mapView(game, mapArea.width, mapArea.height);
+  const { pixelSize: mapPixels, scrollsX: mapScrollsX, scrollsY: mapScrollsY } =
+    mapView(game, mapArea.width, mapArea.height);
   const fouledPartners = Object.fromEntries(
     ships.map((ship) => [ship.id, fouledPartnerNames(ship, game.ships)])
   );
@@ -454,9 +456,10 @@ export function GamePage() {
           position: 'absolute',
           inset: 0,
           display: 'flex',
-          // A scrolling map starts at the top left, so all of it can be scrolled to
-          alignItems: mapPixels ? 'flex-start' : 'center',
-          justifyContent: mapPixels ? 'flex-start' : 'center',
+          // A map is centred on each axis that does not scroll; on an axis that scrolls it starts
+          // at the top or the left, so all of it can be scrolled to
+          alignItems: mapScrollsY ? 'flex-start' : 'center',
+          justifyContent: mapScrollsX ? 'flex-start' : 'center',
           overflow: 'auto',
           padding: 0,
           zIndex: 2,
