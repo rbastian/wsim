@@ -15,7 +15,7 @@ from wsim_core.engine.combat import (
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
-from wsim_core.engine.fouling import apply_fouling, roll_fouling
+from wsim_core.engine.fouling import apply_fouling, apply_unfouling, roll_fouling, roll_unfouling
 from wsim_core.engine.movement_executor import (
     MovementExecutionError,
     execute_simultaneous_movement,
@@ -32,7 +32,7 @@ from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
 from wsim_core.engine.victory import check_victory_condition, create_victory_event
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
-from wsim_core.models.game import Game
+from wsim_core.models.game import Game, UnfoulingAttempt
 from wsim_core.models.orders import ShipOrders, TurnOrders
 from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
@@ -1028,8 +1028,8 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
     This endpoint implements turn advancement:
     1. Validates that the current turn is complete (in RELOAD phase)
     2. Increments the turn number
-    3. Clears orders for both players
-    4. Transitions back to PLANNING phase
+    3. Clears orders and the unfouling state for both players
+    4. Transitions to UNFOULING phase when a fouled pair exists, else PLANNING
     5. Returns updated game state ready for next turn
 
     Args:
@@ -1072,15 +1072,166 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
     # Increment turn number
     game.turn_number += 1
 
-    # Clear orders for next turn
+    # Clear orders and the unfouling state for next turn
     game.p1_orders = None
     game.p2_orders = None
+    game.unfouling_done = {"P1": False, "P2": False}
+    game.unfouling_attempts = []
     auto_submit_struck_sides(game)
 
-    # Return to planning phase
-    game.phase = GamePhase.PLANNING
+    if any(ship.fouled for ship in game.ships.values()):
+        game.phase = GamePhase.UNFOULING
+        # A side with no fouled ship that has not struck has nothing to unfoul
+        for side in ("P1", "P2"):
+            game.unfouling_done[side] = not any(
+                ship.fouled and not ship.struck for ship in game.get_ships_by_side(side)
+            )
+        _end_unfouling_if_finished(game)
+    else:
+        game.phase = GamePhase.PLANNING
 
     # Update game in store
     store.update_game(game)
 
     return AdvanceTurnResponse(state=game)
+
+
+def _end_unfouling_if_finished(game: Game) -> None:
+    """Move to PLANNING when no fouled pair is left or both sides are done unfouling."""
+    no_pairs = not any(ship.fouled for ship in game.ships.values())
+    if no_pairs or all(game.unfouling_done.values()):
+        game.phase = GamePhase.PLANNING
+        auto_submit_struck_sides(game)
+
+
+def _get_unfouling_game(game_id: str, turn: int) -> Game:
+    """Get a game that is in the UNFOULING phase of the given turn, or raise."""
+    game = get_game_store().get_game(game_id)
+
+    if game is None:
+        raise HTTPException(status_code=404, detail=f"Game '{game_id}' not found")
+
+    if turn != game.turn_number:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Turn mismatch: expected {game.turn_number}, got {turn}",
+        )
+
+    if game.phase != GamePhase.UNFOULING:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot unfoul in phase {game.phase.value}",
+        )
+
+    return game
+
+
+class UnfoulingAttemptRequest(BaseModel):
+    """Request for one ship to try to unfoul from a partner."""
+
+    ship_id: str = Field(description="ID of the ship that attempts")
+    partner_ship_id: str = Field(description="ID of the ship it is fouled with")
+    cut_rigging: bool = Field(default=False, description="Cut a rigging box for +1")
+
+
+class UnfoulingAttemptResponse(BaseModel):
+    """Response after an unfouling attempt."""
+
+    state: Game = Field(description="Updated game state")
+    events: list[EventLogEntry] = Field(description="Unfouling event log entries")
+
+
+@router.post("/{game_id}/turns/{turn}/unfouling/attempt", response_model=UnfoulingAttemptResponse)
+async def attempt_unfouling(
+    game_id: str, turn: int, request: UnfoulingAttemptRequest
+) -> UnfoulingAttemptResponse:
+    """Roll on the Unfouling Table for a ship of a fouled pair.
+
+    Each ship may attempt once per partner per turn, and cut at most one rigging
+    box per turn for +1. Every check runs before anything changes. When no fouled
+    pair is left, the game moves to PLANNING.
+
+    Raises:
+        HTTPException: 404 for an unknown game or ship; 400 when the attempt is
+            not allowed
+    """
+    game = _get_unfouling_game(game_id, turn)
+
+    for ship_id in (request.ship_id, request.partner_ship_id):
+        if ship_id not in game.ships:
+            raise HTTPException(status_code=404, detail=f"Ship '{ship_id}' not found")
+    ship = game.ships[request.ship_id]
+    partner = game.ships[request.partner_ship_id]
+
+    def refuse(detail: str) -> HTTPException:
+        return HTTPException(status_code=400, detail=detail)
+
+    if partner.id not in ship.fouled_with:
+        raise refuse(f"{ship.name} is not fouled with {partner.name}")
+    if ship.fouled_with[partner.id] >= turn:
+        raise refuse(f"{ship.name} and {partner.name} fouled this turn")
+    if ship.struck:
+        raise refuse(f"{ship.name} has struck")
+    if game.unfouling_done[ship.side.value]:
+        raise refuse(f"{ship.side.value} is done unfouling")
+    attempts = game.unfouling_attempts
+    if any(a.ship_id == ship.id and a.partner_ship_id == partner.id for a in attempts):
+        raise refuse(f"{ship.name} has already tried to unfoul from {partner.name} this turn")
+    if request.cut_rigging:
+        if any(a.ship_id == ship.id and a.cut_rigging for a in attempts):
+            raise refuse(f"{ship.name} has already cut rigging this turn")
+        if ship.rigging < 1:
+            raise refuse(f"{ship.name} has no rigging to cut")
+
+    if request.cut_rigging:
+        ship.rigging -= 1
+
+    result = roll_unfouling(
+        ship.id, partner.id, request.cut_rigging, game.ships, create_rng(), turn
+    )
+    game.ships = apply_unfouling(game.ships, result)
+    game.unfouling_attempts.append(
+        UnfoulingAttempt(
+            ship_id=ship.id, partner_ship_id=partner.id, cut_rigging=request.cut_rigging
+        )
+    )
+    game.event_log.extend(result.events)
+    _end_unfouling_if_finished(game)
+
+    get_game_store().update_game(game)
+
+    return UnfoulingAttemptResponse(state=game, events=result.events)
+
+
+class UnfoulingDoneRequest(BaseModel):
+    """Request to end a side's unfouling for this turn."""
+
+    side: str = Field(description="Player side (P1 or P2)", pattern="^(P1|P2)$")
+
+
+class UnfoulingDoneResponse(BaseModel):
+    """Response after a side is done unfouling."""
+
+    state: Game = Field(description="Updated game state")
+
+
+@router.post("/{game_id}/turns/{turn}/unfouling/done", response_model=UnfoulingDoneResponse)
+async def unfouling_done(
+    game_id: str, turn: int, request: UnfoulingDoneRequest
+) -> UnfoulingDoneResponse:
+    """Mark a side done unfouling; when both sides are done, move to PLANNING.
+
+    Marking a side done twice is accepted and changes nothing.
+
+    Raises:
+        HTTPException: 404 for an unknown game; 400 for a turn mismatch or a
+            phase other than UNFOULING
+    """
+    game = _get_unfouling_game(game_id, turn)
+
+    game.unfouling_done[request.side] = True
+    _end_unfouling_if_finished(game)
+
+    get_game_store().update_game(game)
+
+    return UnfoulingDoneResponse(state=game)

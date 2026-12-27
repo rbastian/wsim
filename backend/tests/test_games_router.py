@@ -1958,8 +1958,14 @@ class TestFoulingDuringMovement:
         return game_id, resolve_frigate_movement(game_id, 1, "1", "1")
 
     def end_turn(self, game_id: str, turn: int) -> None:
+        """End the turn, then end the next turn's Unfouling Phase with no attempt."""
         assert client.post(f"/games/{game_id}/turns/{turn}/resolve/reload").status_code == 200
         assert client.post(f"/games/{game_id}/turns/{turn}/advance").status_code == 200
+        for side in ("P1", "P2"):
+            response = client.post(
+                f"/games/{game_id}/turns/{turn + 1}/unfouling/done", json={"side": side}
+            )
+            assert response.status_code == 200
 
     def test_fouling_marks_both_ships_with_the_turn(self) -> None:
         _, data = self.foul_bow_to_bow()
@@ -2002,3 +2008,403 @@ class TestFoulingDuringMovement:
         for ship_id, ship in ships.items():
             assert ship["facing"] == start[ship_id]["facing"]
             assert ship["turns_without_bow_advance"] == 0
+
+
+def game_in_unfouling(
+    scenario_id: str = "mvp_frigate_duel_v1",
+    pairs: tuple[tuple[str, str], ...] = (("p1_frigate_1", "p2_frigate_1"),),
+    struck: tuple[str, ...] = (),
+) -> tuple[str, dict]:
+    """Play turn 1 with no movement, foul the pairs on turn 1, strike ships, and advance.
+
+    Returns the game id and the turn 2 state.
+    """
+    game_data = create_test_game(scenario_id)
+    game_id, state = game_data["game_id"], game_data["state"]
+    for side in ["P1", "P2"]:
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": side, "orders": get_ship_orders(state, side, "0")},
+        )
+        assert response.status_code == 200
+    assert client.post(f"/games/{game_id}/turns/1/resolve/movement").status_code == 200
+    for ship_a, ship_b in pairs:
+        set_fouled(game_id, ship_a, ship_b)
+    set_struck(game_id, *struck)
+    assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+    response = client.post(f"/games/{game_id}/turns/1/advance")
+    assert response.status_code == 200
+    return game_id, response.json()["state"]
+
+
+def attempt_unfouling(
+    game_id: str,
+    ship_id: str = "p1_frigate_1",
+    partner_ship_id: str = "p2_frigate_1",
+    cut_rigging: bool = False,
+    turn: int = 2,
+):
+    return client.post(
+        f"/games/{game_id}/turns/{turn}/unfouling/attempt",
+        json={"ship_id": ship_id, "partner_ship_id": partner_ship_id, "cut_rigging": cut_rigging},
+    )
+
+
+def unfouling_done(game_id: str, side: str, turn: int = 2):
+    return client.post(f"/games/{game_id}/turns/{turn}/unfouling/done", json={"side": side})
+
+
+def use_dice(monkeypatch: pytest.MonkeyPatch, *rolls: int) -> None:
+    monkeypatch.setattr("wsim_api.routers.games.create_rng", lambda: FixedRNG(rolls))
+
+
+class TestUnfoulingPhase:
+    """The Unfouling Phase starts each turn that has a fouled pair (6.0-6.2)."""
+
+    def test_advance_goes_to_unfouling_when_a_pair_is_fouled(self) -> None:
+        _, state = game_in_unfouling()
+        assert state["turn_number"] == 2
+        assert state["phase"] == "unfouling"
+        assert state["unfouling_done"] == {"P1": False, "P2": False}
+        assert state["unfouling_attempts"] == []
+
+    def test_advance_goes_to_planning_with_no_fouled_pair(self) -> None:
+        _, state = game_in_unfouling(pairs=())
+        assert state["phase"] == "planning"
+        assert state["unfouling_done"] == {"P1": False, "P2": False}
+        assert state["unfouling_attempts"] == []
+
+    def test_unfouling_state_is_reset_each_turn(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 1)
+        assert attempt_unfouling(game_id).status_code == 200
+        assert unfouling_done(game_id, "P1").status_code == 200
+        assert unfouling_done(game_id, "P2").status_code == 200
+        resolve_frigate_movement(game_id, 2, "0", "0")
+        assert client.post(f"/games/{game_id}/turns/2/resolve/reload").status_code == 200
+
+        response = client.post(f"/games/{game_id}/turns/2/advance")
+
+        state = response.json()["state"]
+        assert state["phase"] == "unfouling"
+        assert state["unfouling_done"] == {"P1": False, "P2": False}
+        assert state["unfouling_attempts"] == []
+
+    def test_side_with_no_fouled_ship_starts_done(self) -> None:
+        _, state = game_in_unfouling(
+            "mvp_two_ship_line_battle_v1", pairs=(("p2_frigate_1", "p2_brig_1"),)
+        )
+        assert state["phase"] == "unfouling"
+        assert state["unfouling_done"] == {"P1": True, "P2": False}
+
+    def test_side_whose_fouled_ships_struck_starts_done(self) -> None:
+        _, state = game_in_unfouling(
+            "mvp_crossing_paths_v1", pairs=(("p1_sloop_1", "p2_sloop_1"),), struck=("p2_sloop_1",)
+        )
+        assert state["unfouling_done"] == {"P1": False, "P2": True}
+
+    def test_ten_unfouls_and_records_the_attempt(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 4, 6)
+
+        response = attempt_unfouling(game_id)
+
+        assert response.status_code == 200
+        state = response.json()["state"]
+        assert state["ships"]["p1_frigate_1"]["fouled_with"] == {}
+        assert state["ships"]["p2_frigate_1"]["fouled_with"] == {}
+        assert state["ships"]["p1_frigate_1"]["rigging"] == 10
+        assert state["unfouling_attempts"] == [
+            {"ship_id": "p1_frigate_1", "partner_ship_id": "p2_frigate_1", "cut_rigging": False}
+        ]
+
+    def test_nine_stays_fouled(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 4, 5)
+
+        response = attempt_unfouling(game_id)
+
+        assert response.status_code == 200
+        state = response.json()["state"]
+        assert state["phase"] == "unfouling"
+        assert state["ships"]["p1_frigate_1"]["fouled_with"] == {"p2_frigate_1": 1}
+        assert state["ships"]["p2_frigate_1"]["fouled_with"] == {"p1_frigate_1": 1}
+
+    def test_nine_with_cut_rigging_unfouls_and_cuts_rigging(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 4, 5)
+
+        response = attempt_unfouling(game_id, cut_rigging=True)
+
+        assert response.status_code == 200
+        state = response.json()["state"]
+        assert state["ships"]["p1_frigate_1"]["fouled_with"] == {}
+        assert state["ships"]["p1_frigate_1"]["rigging"] == 9
+        assert state["ships"]["p2_frigate_1"]["rigging"] == 10
+        assert state["unfouling_attempts"][0]["cut_rigging"] is True
+
+    def test_events_carry_the_named_metadata(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 4, 5)
+
+        response = attempt_unfouling(game_id, cut_rigging=True)
+
+        events = response.json()["events"]
+        assert [e["event_type"] for e in events] == ["unfouling_attempt", "unfouled"]
+        assert all(e["phase"] == "unfouling" and e["turn_number"] == 2 for e in events)
+        assert events[0]["metadata"] == {
+            "ship_id": "p1_frigate_1",
+            "partner_ship_id": "p2_frigate_1",
+            "dice": [4, 5],
+            "modifiers": {"cut_rigging": 1},
+            "total": 10,
+            "unfouled": True,
+        }
+        assert "HMS Swift" in events[0]["summary"]
+        assert "FS Vengeur" in events[0]["summary"]
+        assert events[1]["metadata"] == {"ship_ids": ["p1_frigate_1", "p2_frigate_1"]}
+        assert response.json()["state"]["event_log"][-2:] == events
+
+    def test_unfouling_the_last_pair_moves_to_planning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 5)
+
+        response = attempt_unfouling(game_id)
+
+        assert response.json()["state"]["phase"] == "planning"
+
+    def test_unfouled_ships_can_move_in_that_turns_planning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 5)
+        assert attempt_unfouling(game_id).status_code == 200
+
+        for side, ship_id in (("P1", "p1_frigate_1"), ("P2", "p2_frigate_1")):
+            response = client.post(
+                f"/games/{game_id}/turns/2/orders",
+                json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": "3"}]},
+            )
+            assert response.status_code == 200, response.json()
+
+    def test_both_ships_of_a_pair_may_attempt(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 1)
+
+        assert attempt_unfouling(game_id).status_code == 200
+        response = attempt_unfouling(game_id, "p2_frigate_1", "p1_frigate_1")
+
+        assert response.status_code == 200
+        assert len(response.json()["state"]["unfouling_attempts"]) == 2
+        rolls = [
+            e
+            for e in response.json()["state"]["event_log"]
+            if e["event_type"] == "unfouling_attempt"
+        ]
+        assert len(rolls) == 2
+
+    def test_pair_fouled_on_a_turn_can_attempt_the_next_turn(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        use_dice(monkeypatch, 6)
+        game_id = create_test_game()["game_id"]
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.S)
+        place_ship(game_id, "p2_frigate_1", (10, 11), Facing.N)
+        data = resolve_frigate_movement(game_id, 1, "1", "1")
+        assert data["state"]["ships"]["p1_frigate_1"]["fouled_with"] == {"p2_frigate_1": 1}
+        assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+        response = client.post(f"/games/{game_id}/turns/1/advance")
+        assert response.json()["state"]["phase"] == "unfouling"
+
+        response = attempt_unfouling(game_id)
+
+        assert response.status_code == 200
+        assert response.json()["state"]["ships"]["p1_frigate_1"]["fouled_with"] == {}
+
+
+class TestUnfoulingRefusals:
+    """Refused attempts change nothing."""
+
+    def assert_refused(self, game_id: str, response, status: int, detail: str) -> None:
+        assert response.status_code == status
+        assert response.json()["detail"] == detail
+
+    def assert_unchanged(self, game_id: str, before: dict) -> None:
+        after = client.get(f"/games/{game_id}").json()
+        assert after == before
+
+    def test_second_attempt_for_the_same_pair_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id, _ = game_in_unfouling()
+        use_dice(monkeypatch, 1)
+        assert attempt_unfouling(game_id).status_code == 200
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, cut_rigging=True)
+
+        self.assert_refused(
+            game_id,
+            response,
+            400,
+            "HMS Swift has already tried to unfoul from FS Vengeur this turn",
+        )
+        self.assert_unchanged(game_id, before)
+
+    def test_second_cut_rigging_by_the_same_ship_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        game_id, _ = game_in_unfouling(
+            "mvp_two_ship_line_battle_v1",
+            pairs=(("p1_frigate_1", "p2_frigate_1"), ("p1_frigate_1", "p2_brig_1")),
+        )
+        use_dice(monkeypatch, 1)
+        assert attempt_unfouling(game_id, cut_rigging=True).status_code == 200
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, "p1_frigate_1", "p2_brig_1", cut_rigging=True)
+
+        self.assert_refused(game_id, response, 400, "HMS Arrow has already cut rigging this turn")
+        self.assert_unchanged(game_id, before)
+
+    def test_cut_rigging_with_no_rigging_is_refused(self) -> None:
+        game_id, _ = game_in_unfouling()
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p1_frigate_1"].rigging = 0
+        store.update_game(game)
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, cut_rigging=True)
+
+        self.assert_refused(game_id, response, 400, "HMS Swift has no rigging to cut")
+        self.assert_unchanged(game_id, before)
+
+    def test_struck_ship_is_refused(self) -> None:
+        game_id, _ = game_in_unfouling(
+            "mvp_crossing_paths_v1", pairs=(("p1_sloop_1", "p2_sloop_1"),), struck=("p2_sloop_1",)
+        )
+        name = client.get(f"/games/{game_id}").json()["ships"]["p2_sloop_1"]["name"]
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, "p2_sloop_1", "p1_sloop_1", cut_rigging=True)
+
+        self.assert_refused(game_id, response, 400, f"{name} has struck")
+        self.assert_unchanged(game_id, before)
+
+    def test_side_that_is_done_is_refused(self) -> None:
+        game_id, _ = game_in_unfouling()
+        assert unfouling_done(game_id, "P1").status_code == 200
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, cut_rigging=True)
+
+        self.assert_refused(game_id, response, 400, "P1 is done unfouling")
+        self.assert_unchanged(game_id, before)
+
+    def test_ships_not_fouled_with_each_other_are_refused(self) -> None:
+        game_id, _ = game_in_unfouling(
+            "mvp_two_ship_line_battle_v1", pairs=(("p1_frigate_1", "p2_frigate_1"),)
+        )
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, "p1_frigate_1", "p2_brig_1", cut_rigging=True)
+
+        self.assert_refused(game_id, response, 400, "HMS Arrow is not fouled with FS Mouche")
+        self.assert_unchanged(game_id, before)
+
+    def test_pair_fouled_this_turn_is_refused(self) -> None:
+        game_id, _ = game_in_unfouling()
+        set_fouled(game_id, "p1_frigate_1", "p2_frigate_1", turn=2)
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id)
+
+        self.assert_refused(game_id, response, 400, "HMS Swift and FS Vengeur fouled this turn")
+        self.assert_unchanged(game_id, before)
+
+    @pytest.mark.parametrize(
+        ("ship_id", "partner_ship_id"), [("ghost", "p2_frigate_1"), ("p1_frigate_1", "ghost")]
+    )
+    def test_unknown_ship_is_not_found(self, ship_id: str, partner_ship_id: str) -> None:
+        game_id, _ = game_in_unfouling()
+        before = client.get(f"/games/{game_id}").json()
+
+        response = attempt_unfouling(game_id, ship_id, partner_ship_id, cut_rigging=True)
+
+        self.assert_refused(game_id, response, 404, "Ship 'ghost' not found")
+        self.assert_unchanged(game_id, before)
+
+    def test_unknown_game_is_not_found(self) -> None:
+        assert attempt_unfouling("nonexistent").status_code == 404
+        assert unfouling_done("nonexistent", "P1").status_code == 404
+
+    def test_attempt_outside_the_unfouling_phase_is_refused(self) -> None:
+        game_id = create_test_game()["game_id"]
+        response = attempt_unfouling(game_id, turn=1)
+        self.assert_refused(game_id, response, 400, "Cannot unfoul in phase planning")
+        response = unfouling_done(game_id, "P1", turn=1)
+        self.assert_refused(game_id, response, 400, "Cannot unfoul in phase planning")
+
+    def test_turn_mismatch_is_refused(self) -> None:
+        game_id, _ = game_in_unfouling()
+        response = attempt_unfouling(game_id, turn=3)
+        self.assert_refused(game_id, response, 400, "Turn mismatch: expected 2, got 3")
+        response = unfouling_done(game_id, "P1", turn=3)
+        self.assert_refused(game_id, response, 400, "Turn mismatch: expected 2, got 3")
+
+
+class TestUnfoulingDone:
+    """Each side ends its unfouling with done; both done moves to planning."""
+
+    def test_both_sides_done_moves_to_planning(self) -> None:
+        game_id, _ = game_in_unfouling()
+
+        response = unfouling_done(game_id, "P1")
+        assert response.status_code == 200
+        assert response.json()["state"]["phase"] == "unfouling"
+        assert response.json()["state"]["unfouling_done"] == {"P1": True, "P2": False}
+
+        response = unfouling_done(game_id, "P2")
+        assert response.status_code == 200
+        assert response.json()["state"]["phase"] == "planning"
+
+    def test_done_twice_is_accepted(self) -> None:
+        game_id, _ = game_in_unfouling()
+        first = unfouling_done(game_id, "P1")
+
+        second = unfouling_done(game_id, "P1")
+
+        assert second.status_code == 200
+        assert second.json()["state"] == first.json()["state"]
+
+    def test_invalid_side_is_rejected(self) -> None:
+        game_id, _ = game_in_unfouling()
+        assert unfouling_done(game_id, "P3").status_code == 422
+
+    def test_all_struck_side_is_auto_submitted_in_planning(self) -> None:
+        game_id, state = game_in_unfouling(
+            "mvp_crossing_paths_v1",
+            pairs=(("p1_sloop_1", "p2_sloop_1"),),
+            struck=("p2_sloop_1", "p2_sloop_2"),
+        )
+        assert state["phase"] == "unfouling"
+        assert state["unfouling_done"] == {"P1": False, "P2": True}
+
+        response = unfouling_done(game_id, "P1")
+
+        state = response.json()["state"]
+        assert state["phase"] == "planning"
+        assert state["p2_orders"] == {
+            "turn_number": 2,
+            "side": "P2",
+            "orders": [],
+            "submitted": True,
+            "ready": True,
+        }
+        assert state["p1_orders"] is None

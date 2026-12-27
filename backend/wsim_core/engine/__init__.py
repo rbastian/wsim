@@ -28,9 +28,12 @@ from .damage import (
 )
 from .fouling import (
     FoulingResult,
+    UnfoulingResult,
     apply_fouling,
+    apply_unfouling,
     fouled_groups,
     roll_fouling,
+    roll_unfouling,
 )
 from .movement_executor import (
     MovementExecutionError,
@@ -128,9 +131,12 @@ __all__ = [
     "roll_off",
     # Fouling
     "FoulingResult",
+    "UnfoulingResult",
     "apply_fouling",
+    "apply_unfouling",
     "fouled_groups",
     "roll_fouling",
+    "roll_unfouling",
     # RNG
     "RNG",
     "SeededRNG",

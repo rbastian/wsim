@@ -42,6 +42,7 @@ class LoadState(str, Enum):
 class GamePhase(str, Enum):
     """Game phase within a turn."""
 
+    UNFOULING = "unfouling"
     PLANNING = "planning"
     MOVEMENT = "movement"
     COMBAT = "combat"
