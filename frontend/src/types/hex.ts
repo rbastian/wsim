@@ -52,3 +52,54 @@ export function getHexCorners(center: HexPixel, hexSize: number): HexPixel[] {
 export function cornersToPoints(corners: HexPixel[]): string {
   return corners.map(c => `${c.x},${c.y}`).join(' ');
 }
+
+// Layout of the game map: the first hex centre sits one hex in from the top-left corner
+export function mapLayout(hexSize: number): HexLayout {
+  return {
+    hexSize,
+    origin: { x: hexSize * 1.5, y: hexSize * Math.sqrt(3) },
+    orientation: 'flat',
+  };
+}
+
+// Size of the whole map in SVG units
+export function mapPixelSize(cols: number, rows: number, hexSize: number): { width: number; height: number } {
+  return {
+    width: hexSize * (3/2) * cols + hexSize * 2,
+    height: hexSize * Math.sqrt(3) * (rows + 0.5) + hexSize * Math.sqrt(3),
+  };
+}
+
+// Smallest on-screen hex radius, in CSS px, before the map scrolls instead of shrinking
+export const MIN_SCREEN_HEX_PX = 17;
+
+export interface MapScale {
+  scale: number;
+  scrollsX: boolean;
+  scrollsY: boolean;
+}
+
+// Scale that fits the map in its container, unless that would shrink hexes below
+// MIN_SCREEN_HEX_PX; then hold the minimum and scroll. An unmeasured container fits at scale 1.
+export function computeMapScale(
+  mapWidthUnits: number,
+  mapHeightUnits: number,
+  containerWidth: number,
+  containerHeight: number,
+  hexSize: number
+): MapScale {
+  const inputs = [mapWidthUnits, mapHeightUnits, containerWidth, containerHeight, hexSize];
+  if (!inputs.every((n) => Number.isFinite(n) && n > 0)) {
+    return { scale: 1, scrollsX: false, scrollsY: false };
+  }
+  const fit = Math.min(containerWidth / mapWidthUnits, containerHeight / mapHeightUnits, 1);
+  if (fit * hexSize >= MIN_SCREEN_HEX_PX) {
+    return { scale: fit, scrollsX: false, scrollsY: false };
+  }
+  const scale = MIN_SCREEN_HEX_PX / hexSize;
+  return {
+    scale,
+    scrollsX: mapWidthUnits * scale > containerWidth,
+    scrollsY: mapHeightUnits * scale > containerHeight,
+  };
+}
