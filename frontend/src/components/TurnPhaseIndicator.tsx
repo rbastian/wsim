@@ -10,6 +10,7 @@ interface TurnPhaseIndicatorProps {
 }
 
 const PHASE_COLORS: Record<string, string> = {
+  unfouling: '#6b4a9e', // WCAG AA compliant with white text
   planning: '#4a7ba7',
   movement: '#5a8f5a',
   combat: '#a74a4a',

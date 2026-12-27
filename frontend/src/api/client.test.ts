@@ -374,6 +374,35 @@ describe('API Client', () => {
     })
   })
 
+  describe('unfouling endpoints', () => {
+    it('should send an unfouling attempt', async () => {
+      const mockResponse = { state: { id: 'game-123' }, events: [] }
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => mockResponse })
+
+      const body = { ship_id: 'a', partner_ship_id: 'b', cut_rigging: true }
+      const result = await api.attemptUnfouling('game-123', 2, body)
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8000/games/game-123/turns/2/unfouling/attempt',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify(body) })
+      )
+      expect(result).toEqual(mockResponse)
+    })
+
+    it('should finish unfouling for a side', async () => {
+      const mockResponse = { state: { id: 'game-123' } }
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => mockResponse })
+
+      const result = await api.finishUnfouling('game-123', 2, 'P2')
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8000/games/game-123/turns/2/unfouling/done',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ side: 'P2' }) })
+      )
+      expect(result).toEqual(mockResponse)
+    })
+  })
+
   describe('ApiError', () => {
     it('should create ApiError with all properties', () => {
       const error = new ApiError('Test error', 404, { detail: 'Not found' })

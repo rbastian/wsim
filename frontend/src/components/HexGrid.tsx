@@ -25,6 +25,8 @@ interface HexGridProps {
   pathPreviewHexes?: [number, number][];
   readyShips?: Set<string>;
   showReadiness?: boolean;
+  // Names of each fouled ship's partners, by ship ID
+  fouledPartners?: Record<string, string[]>;
   // Scroll mode: draw the map at this many CSS px wide and high instead of fitting it to its container
   pixelSize?: { width: number; height: number } | null;
 }
@@ -50,6 +52,7 @@ export function HexGrid({
   pathPreviewHexes = [],
   readyShips = new Set(),
   showReadiness = true,
+  fouledPartners = {},
   pixelSize = null,
 }: HexGridProps) {
   const layout = useMemo<HexLayout>(() => mapLayout(hexSize), [hexSize]);
@@ -246,6 +249,7 @@ export function HexGrid({
             isReady={isReady}
             showReadiness={showReadiness}
             isSelectedTarget={isSelectedTarget}
+            partnerNames={fouledPartners[ship.id]}
           />
         );
       })}

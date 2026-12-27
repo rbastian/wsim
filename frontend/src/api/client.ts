@@ -14,6 +14,11 @@ import type {
   ScenarioInfo,
   SubmitOrdersRequest,
   SubmitOrdersResponse,
+  Side,
+  UnfoulingAttemptRequest,
+  UnfoulingAttemptResponse,
+  UnfoulingDoneRequest,
+  UnfoulingDoneResponse,
 } from "../types/game";
 
 // API base URL - default to localhost:8000 for dev
@@ -118,6 +123,22 @@ export const api = {
   advanceTurn: (gameId: string, turn: number) =>
     fetchJson<AdvanceTurnResponse>(`/games/${gameId}/turns/${turn}/advance`, {
       method: "POST",
+    }),
+
+  // Unfouling phase
+  attemptUnfouling: (gameId: string, turn: number, request: UnfoulingAttemptRequest) =>
+    fetchJson<UnfoulingAttemptResponse>(
+      `/games/${gameId}/turns/${turn}/unfouling/attempt`,
+      {
+        method: "POST",
+        body: JSON.stringify(request),
+      }
+    ),
+
+  finishUnfouling: (gameId: string, turn: number, side: Side) =>
+    fetchJson<UnfoulingDoneResponse>(`/games/${gameId}/turns/${turn}/unfouling/done`, {
+      method: "POST",
+      body: JSON.stringify({ side } satisfies UnfoulingDoneRequest),
     }),
 
   // Combat firing

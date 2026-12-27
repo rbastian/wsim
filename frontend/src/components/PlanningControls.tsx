@@ -39,17 +39,19 @@ function validateMovementSyntax(movement: string): { valid: boolean; error?: str
 }
 
 export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: PlanningControlsProps) {
-  const [movement, setMovement] = useState<string>("");
+  // A fouled ship cannot move or turn, so its only order is 0
+  const [movement, setMovement] = useState<string>(ship.fouled ? "0" : "");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [markingReady, setMarkingReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isValid, setIsValid] = useState(false);
+  const [isValid, setIsValid] = useState(ship.fouled);
 
   // Get player's order status
   const playerOrdersData = ship.side === "P1" ? game.p1_orders : game.p2_orders;
   const hasSubmittedOrders = playerOrdersData !== null && playerOrdersData.orders.some(o => o.ship_id === ship.id);
   const isReady = playerOrdersData?.ready || false;
+  const fouled = ship.fouled;
 
   // Check if ALL ships on this side have submitted orders
   const allShipsHaveOrders = (() => {
@@ -71,13 +73,13 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
   useEffect(() => {
     if (playerOrdersData && playerOrdersData.orders.length > 0) {
       const shipOrder = playerOrdersData.orders.find(o => o.ship_id === ship.id);
-      if (shipOrder) {
+      if (shipOrder && !fouled) {
         setMovement(shipOrder.movement_string);
         const validation = validateMovementSyntax(shipOrder.movement_string);
         setIsValid(validation.valid);
       }
     }
-  }, [playerOrdersData, ship.id]);
+  }, [playerOrdersData, ship.id, fouled]);
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
@@ -125,11 +127,11 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
             movement_string: movement.trim(),
           };
         } else {
-          // Keep existing orders for other ships
+          // Keep existing orders for other ships; a fouled ship can only hold still
           const existingOrder = playerOrdersData?.orders.find(o => o.ship_id === s.id);
           return {
             ship_id: s.id,
-            movement_string: existingOrder?.movement_string || "0",
+            movement_string: s.fouled ? "0" : existingOrder?.movement_string || "0",
           };
         }
       });
@@ -219,10 +221,10 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
         onChange={(e) => handleMovementChange(e.target.value)}
         onFocus={() => onPreviewPath && onPreviewPath(ship.id, movement)}
         onBlur={() => onPreviewPath && onPreviewPath(null, "")}
-        disabled={isReady}
+        disabled={isReady || fouled}
         placeholder="e.g., L1R1, 0, LLR2"
         aria-label="Movement orders input"
-        aria-describedby="movement-help movement-validation"
+        aria-describedby={fouled ? "movement-fouled movement-help" : "movement-help movement-validation"}
         aria-invalid={!!validationError}
         className={`movement-input ${isValid && movement ? "valid" : validationError ? "invalid" : ""}`}
         style={{
@@ -233,7 +235,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
           textAlign: "center",
           letterSpacing: "2px",
           textTransform: "uppercase",
-          background: isReady ? "#e8ddc8" : "white",
+          background: isReady || fouled ? "#e8ddc8" : "white",
           border: `2px solid ${isValid && movement ? "#5a9a5a" : validationError ? "#a74a4a" : "#8b7355"}`,
           borderRadius: "4px",
           color: "#2c1810",
@@ -243,8 +245,17 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
         }}
       />
 
+      {fouled && (
+        <div
+          id="movement-fouled"
+          style={{ marginTop: "8px", fontSize: "12px", fontWeight: 600, color: "#8a4f26" }}
+        >
+          Fouled: cannot move or turn
+        </div>
+      )}
+
       {/* Validation feedback */}
-      {isValid && movement && (
+      {!fouled && isValid && movement && (
         <div
           style={{
             marginTop: "8px",

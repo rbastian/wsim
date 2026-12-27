@@ -219,6 +219,25 @@ export interface FireBroadsideResponse {
   events: EventLogEntry[];
 }
 
+export interface UnfoulingAttemptRequest {
+  ship_id: string;
+  partner_ship_id: string;
+  cut_rigging: boolean;
+}
+
+export interface UnfoulingAttemptResponse {
+  state: Game;
+  events: EventLogEntry[];
+}
+
+export interface UnfoulingDoneRequest {
+  side: Side;
+}
+
+export interface UnfoulingDoneResponse {
+  state: Game;
+}
+
 export interface BroadsideArcResponse {
   arc_hexes: [number, number][];
   ships_in_arc: string[];

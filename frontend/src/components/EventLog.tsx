@@ -136,6 +136,7 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
               style={selectStyle}
             >
               <option value="all">All Phases</option>
+              <option value="unfouling">Unfouling</option>
               <option value="planning">Planning</option>
               <option value="movement">Movement</option>
               <option value="combat">Combat</option>
@@ -263,6 +264,12 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
                           <BroadsideDetails metadata={event.metadata} />
                         )}
 
+                        {/* Fouling and unfouling rolls */}
+                        {(event.event_type === "fouling_check" ||
+                          event.event_type === "unfouling_attempt") && (
+                          <RollDetails metadata={event.metadata} />
+                        )}
+
                         {/* Dice roll */}
                         {event.dice_roll && (
                           <div
@@ -329,6 +336,32 @@ function BroadsideDetails({ metadata }: { metadata?: Record<string, unknown> }) 
 
   return (
     <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginTop: "4px", fontWeight: 600, color: "#a74a4a" }}>
+      {details.map((detail) => (
+        <span key={detail}>{detail}</span>
+      ))}
+    </div>
+  );
+}
+
+// The dice, each modifier and the total of a fouling or unfouling roll, from the
+// event's metadata. Each part shows only when the metadata has it.
+function RollDetails({ metadata }: { metadata?: Record<string, unknown> }) {
+  if (!metadata) return null;
+
+  const details: string[] = [];
+  const { dice, modifiers, total } = metadata;
+  if (Array.isArray(dice) && dice.length > 0) details.push(`Dice ${dice.join(" + ")}`);
+  if (modifiers && typeof modifiers === "object") {
+    for (const [name, value] of Object.entries(modifiers as Record<string, number>)) {
+      details.push(`${name} ${value >= 0 ? "+" : ""}${value}`);
+    }
+  }
+  if (typeof total === "number") details.push(`Total ${total}`);
+
+  if (details.length === 0) return null;
+
+  return (
+    <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginTop: "4px", fontWeight: 600, color: "#6b4a9e" }}>
       {details.map((detail) => (
         <span key={detail}>{detail}</span>
       ))}
