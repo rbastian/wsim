@@ -1749,6 +1749,19 @@ def place_ship(game_id: str, ship_id: str, bow: tuple[int, int], facing: Facing)
     store.update_game(game)
 
 
+def resolve_frigate_movement(game_id: str, turn: int, p1_move: str, p2_move: str) -> dict:
+    """Submit one order per frigate, resolve movement, and return the response data."""
+    for side, ship_id, move in (("P1", "p1_frigate_1", p1_move), ("P2", "p2_frigate_1", p2_move)):
+        response = client.post(
+            f"/games/{game_id}/turns/{turn}/orders",
+            json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": move}]},
+        )
+        assert response.status_code == 200
+    response = client.post(f"/games/{game_id}/turns/{turn}/resolve/movement")
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
 class TestStepMovementCollisions:
     """Movement resolves collisions at the step where they happen."""
 
@@ -1758,15 +1771,7 @@ class TestStepMovementCollisions:
         # Bows 3 hexes apart on one column, sailing at each other.
         place_ship(game_id, "p1_frigate_1", (10, 10), Facing.S)
         place_ship(game_id, "p2_frigate_1", (10, 13), Facing.N)
-        for side, ship_id in (("P1", "p1_frigate_1"), ("P2", "p2_frigate_1")):
-            response = client.post(
-                f"/games/{game_id}/turns/1/orders",
-                json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": "3"}]},
-            )
-            assert response.status_code == 200
-        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
-        assert response.status_code == 200
-        return response.json()
+        return resolve_frigate_movement(game_id, 1, "3", "3")
 
     def test_head_on_logs_one_held_collision_and_one_fouling_check(self) -> None:
         data = self.resolve_head_on()
@@ -1823,21 +1828,7 @@ class TestDriftIntoShip:
         )
         store.update_game(game)
 
-        def resolve_turn(turn: int, p1_move: str, p2_move: str) -> dict:
-            for side, ship_id, move in (
-                ("P1", "p1_frigate_1", p1_move),
-                ("P2", "p2_frigate_1", p2_move),
-            ):
-                response = client.post(
-                    f"/games/{game_id}/turns/{turn}/orders",
-                    json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": move}]},
-                )
-                assert response.status_code == 200
-            response = client.post(f"/games/{game_id}/turns/{turn}/resolve/movement")
-            assert response.status_code == 200, response.json()
-            return response.json()
-
-        data = resolve_turn(1, "0", "0")
+        data = resolve_frigate_movement(game_id, 1, "0", "0")
         blocked = [e for e in data["events"] if e["event_type"] == "drift_blocked"]
         assert len(blocked) == 1
         assert blocked[0]["metadata"]["reason"] == "occupied"
@@ -1849,7 +1840,7 @@ class TestDriftIntoShip:
         assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
         assert client.post(f"/games/{game_id}/turns/1/advance").status_code == 200
 
-        data = resolve_turn(2, "0", "1")
+        data = resolve_frigate_movement(game_id, 2, "0", "1")
         ships = data["state"]["ships"].values()
         hexes = [(s["bow_hex"]["col"], s["bow_hex"]["row"]) for s in ships] + [
             (s["stern_hex"]["col"], s["stern_hex"]["row"]) for s in ships

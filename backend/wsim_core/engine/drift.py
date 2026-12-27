@@ -10,7 +10,7 @@ from ..models.common import Facing, GamePhase, WindDirection
 from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .collision import get_ship_hexes
+from .collision import detect_hex_occupancy
 from .movement_executor import (
     get_adjacent_hex_on_map,
     opposite_facing,
@@ -99,86 +99,71 @@ def apply_drift(
     downwind = get_downwind_direction(wind_direction)
     # Convert WindDirection to Facing for hex geometry calculations
     downwind_facing = Facing(downwind.value)
-    updated_ships = {}
+    updated_ships = dict(ships)
     drifted_ships = {}
     events = []
 
-    # Work out where every drifting ship would go before moving any of them:
-    # a drift that would enter a hex another ship holds after movement, or a
-    # hex another drifting ship enters, is blocked.
-    targets: dict[str, tuple[HexCoord, HexCoord] | None] = {}
-    for ship_id, ship in ships.items():
-        if ship.turns_without_bow_advance >= 2:
-            # Move the bow 1 hex downwind, then put the stern behind it on the
-            # ship's axis. Offsetting the stern separately breaks the axis when
-            # bow and stern are on columns of different parity. Each hex is
-            # checked against the map edges before its HexCoord is built.
-            new_bow = get_adjacent_hex_on_map(ship.bow_hex, downwind_facing, map_width, map_height)
-            new_stern = (
-                get_adjacent_hex_on_map(
-                    new_bow, opposite_facing(ship.facing), map_width, map_height
-                )
-                if new_bow is not None
-                else None
+    def blocked_event(ship_id: str, ship: Ship, reason: str, detail: str, **extra) -> None:
+        events.append(
+            EventLogEntry(
+                turn_number=turn_number,
+                phase=GamePhase.MOVEMENT,
+                event_type="drift_blocked",
+                summary=f"Ship {ship.name} ({ship_id}) cannot drift - {detail}",
+                metadata={
+                    "ship_id": ship_id,
+                    "ship_name": ship.name,
+                    "wind_direction": wind_direction.value,
+                    "reason": reason,
+                    **extra,
+                },
             )
-            targets[ship_id] = (
-                (new_bow, new_stern) if new_bow is not None and new_stern is not None else None
-            )
+        )
 
+    # Work out where every drifting ship would go before moving any of them.
+    targets: dict[str, tuple[HexCoord, HexCoord]] = {}
     for ship_id, ship in ships.items():
-        if ship_id not in targets:
-            # No drift needed
-            updated_ships[ship_id] = ship
+        if ship.turns_without_bow_advance < 2:
             continue
-
-        target = targets[ship_id]
-        if target is None:
+        # Move the bow 1 hex downwind, then put the stern behind it on the
+        # ship's axis. Offsetting the stern separately breaks the axis when
+        # bow and stern are on columns of different parity. Each hex is
+        # checked against the map edges before its HexCoord is built.
+        new_bow = get_adjacent_hex_on_map(ship.bow_hex, downwind_facing, map_width, map_height)
+        new_stern = (
+            get_adjacent_hex_on_map(new_bow, opposite_facing(ship.facing), map_width, map_height)
+            if new_bow is not None
+            else None
+        )
+        if new_bow is None or new_stern is None:
             # Skip drift if it would go out of bounds
-            updated_ships[ship_id] = ship
-            events.append(
-                EventLogEntry(
-                    turn_number=turn_number,
-                    phase=GamePhase.MOVEMENT,
-                    event_type="drift_blocked",
-                    summary=(f"Ship {ship.name} ({ship_id}) cannot drift - would go out of bounds"),
-                    metadata={
-                        "ship_id": ship_id,
-                        "ship_name": ship.name,
-                        "wind_direction": wind_direction.value,
-                        "reason": "out_of_bounds",
-                    },
-                )
-            )
+            blocked_event(ship_id, ship, "out_of_bounds", "would go out of bounds")
             continue
+        targets[ship_id] = (new_bow, new_stern)
 
-        new_bow, new_stern = target
+    # A drift is blocked by a hex another ship holds after movement, or by a
+    # hex another drifting ship enters. Drift moves every ship by the same
+    # vector, so the second case is defensive: it needs ships already sharing
+    # a hex, which the start-of-movement guard rejects.
+    claimed = detect_hex_occupancy(ships)
+    for ship_id, target in targets.items():
+        for hex_coord in target:
+            claimed.setdefault(hex_coord, []).append(ship_id)
+
+    for ship_id, (new_bow, new_stern) in targets.items():
+        ship = ships[ship_id]
         blocking_ship_ids = sorted(
-            other_id
-            for other_id, other in ships.items()
-            if other_id != ship_id
-            and set(target) & (get_ship_hexes(other) | set(targets.get(other_id) or ()))
+            {other_id for h in (new_bow, new_stern) for other_id in claimed[h]} - {ship_id}
         )
         if blocking_ship_ids:
             # The counter is not reset, so the ship tries again next turn.
-            updated_ships[ship_id] = ship
             blocking_names = ", ".join(ships[other_id].name for other_id in blocking_ship_ids)
-            events.append(
-                EventLogEntry(
-                    turn_number=turn_number,
-                    phase=GamePhase.MOVEMENT,
-                    event_type="drift_blocked",
-                    summary=(
-                        f"Ship {ship.name} ({ship_id}) cannot drift - "
-                        f"would run into {blocking_names}"
-                    ),
-                    metadata={
-                        "ship_id": ship_id,
-                        "ship_name": ship.name,
-                        "wind_direction": wind_direction.value,
-                        "reason": "occupied",
-                        "blocking_ship_ids": blocking_ship_ids,
-                    },
-                )
+            blocked_event(
+                ship_id,
+                ship,
+                "occupied",
+                f"would run into {blocking_names}",
+                blocking_ship_ids=blocking_ship_ids,
             )
             continue
 
