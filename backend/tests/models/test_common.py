@@ -49,11 +49,12 @@ def test_load_state_enum() -> None:
 
 def test_game_phase_enum() -> None:
     """Test GamePhase enum values."""
+    assert GamePhase.UNFOULING == "unfouling"
     assert GamePhase.PLANNING == "planning"
     assert GamePhase.MOVEMENT == "movement"
     assert GamePhase.COMBAT == "combat"
     assert GamePhase.RELOAD == "reload"
-    assert len(list(GamePhase)) == 4
+    assert len(list(GamePhase)) == 5
 
 
 def test_broadside_enum() -> None:
