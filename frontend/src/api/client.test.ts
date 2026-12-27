@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { api, ApiError } from './client'
+import { api, ApiError, formatErrorDetail } from './client'
 
 describe('API Client', () => {
   const mockFetch = vi.fn()
@@ -421,5 +421,48 @@ describe('API Client', () => {
       expect(error.status).toBeUndefined()
       expect(error.data).toBeUndefined()
     })
+  })
+})
+
+describe('formatErrorDetail', () => {
+  const cases: Array<[string, unknown, string]> = [
+    ['a string detail as is', 'Game not found', 'Game not found'],
+    [
+      'the msg values of a 422 list joined with "; "',
+      [
+        { type: 'string_pattern_mismatch', loc: ['body', 'orders', 0, 'movement_string'], msg: "String should match pattern '^[0-9LR]+$'" },
+        { type: 'missing', loc: ['body', 'side'], msg: 'Field required' },
+      ],
+      "String should match pattern '^[0-9LR]+$'; Field required",
+    ],
+    ['the status text for an empty list', [], 'Unprocessable Entity'],
+    ['the status text for a plain object', { msg: 'not a list' }, 'Unprocessable Entity'],
+    ['the status text for a list of items without msg', [{ loc: ['body'] }, { msg: 42 }, 'text'], 'Unprocessable Entity'],
+    ['the status text for a missing detail', undefined, 'Unprocessable Entity'],
+  ]
+
+  it.each(cases)('returns %s', (_name, detail, expected) => {
+    const message = formatErrorDetail(detail, 'Unprocessable Entity')
+    expect(message).toBe(expected)
+    expect(message).not.toContain('[object Object]')
+  })
+
+  it('skips list items without a string msg', () => {
+    expect(formatErrorDetail([{ loc: ['body'] }, { msg: 'Field required' }], 'Bad')).toBe('Field required')
+  })
+
+  it('gives a readable ApiError message for a 422 response', async () => {
+    const originalFetch = global.fetch
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      statusText: 'Unprocessable Entity',
+      json: async () => ({ detail: [{ loc: ['body'], msg: 'Field required' }] }),
+    })
+    try {
+      await expect(api.health()).rejects.toThrow('Field required')
+    } finally {
+      global.fetch = originalFetch
+    }
   })
 })
