@@ -504,8 +504,11 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     # Create RNG for this resolution (unseeded for normal play)
     rng = create_rng()
 
-    # Parse movement orders for all ships
-    parsed_movements = {}
+    # Parse movement orders for all ships. A fouled ship cannot move or turn,
+    # whatever its stored order, so its order is neither parsed nor checked.
+    submitted_orders: dict[str, str] = {}
+    plotted = {}
+    no_movement = parse_movement("0")
     try:
         # Combine both players' orders
         all_orders = (game.p1_orders.orders if game.p1_orders else []) + (
@@ -514,22 +517,20 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
 
         for order in all_orders:
             ship = game.get_ship(order.ship_id)
+            if ship.fouled:
+                submitted_orders[order.ship_id] = order.movement_string
+                plotted[order.ship_id] = no_movement
+                continue
             parsed = parse_movement(order.movement_string)
             validate_movement_within_allowance(parsed, ship.battle_sail_speed)
-            parsed_movements[order.ship_id] = parsed
+            submitted_orders[order.ship_id] = parsed.original_notation
+            plotted[order.ship_id] = parsed
 
     except (KeyError, MovementParseError) as e:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid movement orders: {e}",
         ) from e
-
-    # A fouled ship cannot move or turn, whatever its stored order
-    no_movement = parse_movement("0")
-    plotted = {
-        ship_id: no_movement if game.ships[ship_id].fouled else parsed
-        for ship_id, parsed in parsed_movements.items()
-    }
 
     # Execute simultaneous movement step by step, resolving collisions as they happen
     try:
@@ -566,7 +567,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
                 metadata={
                     "ship_id": ship_id,
                     "ship_name": ship.name,
-                    "movement_string": parsed_movements[ship_id].original_notation,
+                    "movement_string": submitted_orders[ship_id],
                     "executed_movement": movement_result.executed_movements[ship_id],
                     "bow_advanced": bow_advanced,
                     "final_position": {

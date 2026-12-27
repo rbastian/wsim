@@ -1906,7 +1906,9 @@ class TestFouledShipOrders:
         assert response.status_code == 400
         assert response.json()["detail"] == f"{name} has struck and cannot move"
 
-    def test_fouled_ship_does_not_move_whatever_its_stored_order(self) -> None:
+    @pytest.mark.parametrize("stored_order", ["2", "9"])
+    def test_fouled_ship_does_not_move_whatever_its_stored_order(self, stored_order: str) -> None:
+        """A stored order, even one beyond the ship's allowance, does not block the turn."""
         game_id = create_test_game()["game_id"]
         place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
         place_ship(game_id, "p2_frigate_1", (11, 10), Facing.N)
@@ -1916,7 +1918,7 @@ class TestFouledShipOrders:
         store = get_game_store()
         game = store.get_game(game_id)
         assert game is not None and game.p1_orders is not None
-        game.p1_orders.orders[0].movement_string = "2"
+        game.p1_orders.orders[0].movement_string = stored_order
         store.update_game(game)
         response = client.post(
             f"/games/{game_id}/turns/1/orders",
@@ -1937,7 +1939,7 @@ class TestFouledShipOrders:
             for e in response.json()["events"]
             if e["event_type"] == "movement" and e["metadata"]["ship_id"] == "p1_frigate_1"
         )
-        assert movement["metadata"]["movement_string"] == "2"
+        assert movement["metadata"]["movement_string"] == stored_order
         assert movement["metadata"]["executed_movement"] == "0"
 
 
