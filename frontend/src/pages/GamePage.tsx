@@ -29,6 +29,7 @@ function gameEndReasons(game: Game): string[] {
 }
 
 const MAP_HEX_SIZE = 38;
+const MAP_LAYOUT = mapLayout(MAP_HEX_SIZE);
 
 // How the map is drawn in a container of the given size; pixelSize is set only when the map scrolls
 function mapView(game: Game, containerWidth: number, containerHeight: number) {
@@ -179,8 +180,12 @@ export function GamePage() {
   useLayoutEffect(() => {
     const container = mapContainerRef.current;
     if (!mapMounted || !container) return;
-    const measure = () =>
-      setMapArea({ width: container.clientWidth, height: container.clientHeight });
+    const measure = () => {
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      // Keep the old object when the size is unchanged, so React skips the render
+      setMapArea((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+    };
     measure();
     if (typeof ResizeObserver !== "undefined") {
       const observer = new ResizeObserver(measure);
@@ -199,10 +204,11 @@ export function GamePage() {
     centredGameIdRef.current = game.id;
 
     const { scale, pixelSize } = mapView(game, mapArea.width, mapArea.height);
+    if (!pixelSize) return;
     const bows = Object.values(game.ships)
       .filter((ship) => !ship.struck)
-      .map((ship) => hexToPixel(ship.bow_hex, mapLayout(MAP_HEX_SIZE)));
-    if (!pixelSize || bows.length === 0) return;
+      .map((ship) => hexToPixel(ship.bow_hex, MAP_LAYOUT));
+    if (bows.length === 0) return;
 
     const mid = (values: number[]) => ((Math.min(...values) + Math.max(...values)) / 2) * scale;
     const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), Math.max(max, 0));

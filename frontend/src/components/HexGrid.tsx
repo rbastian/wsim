@@ -147,18 +147,20 @@ export function HexGrid({
     return pathPreviewHexSet.has(`${coord.col},${coord.row}`);
   };
 
+  // Scroll mode draws the SVG at a fixed pixel size, wider or taller than its container
+  const sizing = pixelSize
+    ? { width: pixelSize.width, height: pixelSize.height, style: { flexShrink: 0 } }
+    : { width: '100%', height: '100%', style: { maxWidth: '100%', maxHeight: '100%' } };
+
   return (
     <svg
-      width={pixelSize ? pixelSize.width : '100%'}
-      height={pixelSize ? pixelSize.height : '100%'}
+      width={sizing.width}
+      height={sizing.height}
       viewBox={`0 0 ${svgWidth} ${svgHeight}`}
       preserveAspectRatio="xMidYMid meet"
       style={{
         backgroundColor: 'transparent',
-        // Scroll mode needs the SVG wider or taller than its container
-        flexShrink: pixelSize ? 0 : undefined,
-        maxWidth: pixelSize ? undefined : '100%',
-        maxHeight: pixelSize ? undefined : '100%',
+        ...sizing.style,
       }}
     >
       {/* Hex grid layer */}
