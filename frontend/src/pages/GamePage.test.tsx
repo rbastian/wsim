@@ -584,3 +584,27 @@ describe("GamePage readiness indicators", () => {
     }
   );
 });
+
+describe("GamePage with a side whose ships have all struck", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("enables Resolve Movement when P1 is ready and P2 is auto-submitted", async () => {
+    const game = makeGame({
+      p1_orders: {
+        turn_number: 1,
+        side: "P1",
+        orders: [{ ship_id: "p1_frigate", movement_string: "1" }],
+        ready: true,
+      },
+      // The backend stores an all-struck side as submitted and ready with no orders
+      p2_orders: { turn_number: 1, side: "P2", orders: [], ready: true },
+    });
+    game.ships.p2_frigate.struck = true;
+    mockedApi.getGame.mockResolvedValue(game);
+    renderGamePage();
+
+    expect(await screen.findByRole("button", { name: /resolve movement/i })).toBeEnabled();
+  });
+});
