@@ -1,6 +1,8 @@
 """Ship model and related types."""
 
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, computed_field
 
 from .common import Facing, LoadState, Side
 from .hex import HexCoord
@@ -42,10 +44,19 @@ class Ship(BaseModel):
     load_R: LoadState = Field(description="Right broadside load state")
 
     # Status flags
-    fouled: bool = Field(default=False, description="Ship is fouled with another ship")
+    fouled_with: dict[str, Annotated[int, Field(ge=1)]] = Field(
+        default_factory=dict,
+        description="Ships this ship is fouled with: other ship id -> turn the pair fouled",
+    )
     struck: bool = Field(default=False, description="Ship has struck (surrendered)")
 
     # Movement tracking for drift rule
     turns_without_bow_advance: int = Field(
         ge=0, default=0, description="Consecutive turns without bow hex advancement"
     )
+
+    @computed_field
+    @property
+    def fouled(self) -> bool:
+        """Ship is fouled with at least one other ship."""
+        return bool(self.fouled_with)

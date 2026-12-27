@@ -1,5 +1,6 @@
 """Tests for drift system."""
 
+from wsim_core.engine.arc import offset_to_cube
 from wsim_core.engine.drift import (
     apply_drift,
     check_and_apply_drift,
@@ -447,3 +448,127 @@ def test_apply_drift_blocked_when_two_drifting_ships_enter_one_hex():
     assert result.drifted_ships == {}
     assert updated_ships == {"a": a, "b": b}
     assert [e.metadata["reason"] for e in result.events] == ["occupied", "occupied"]
+
+
+# Fouled groups drift together
+
+
+def fouled_ship(
+    ship_id: str, bow: tuple[int, int], fouled_with: dict[str, int], counter: int = 2
+) -> Ship:
+    """A ship facing N with its stern on the axis, fouled with the given ships."""
+    bow_hex = HexCoord(col=bow[0], row=bow[1])
+    return create_test_ship(
+        ship_id=ship_id, name=ship_id.upper(), bow=bow, turns_without_bow_advance=counter
+    ).model_copy(
+        update={
+            "stern_hex": calculate_stern_from_bow(bow_hex, Facing.N),
+            "fouled_with": fouled_with,
+        }
+    )
+
+
+def fouled_pair(counter_a: int = 2, counter_b: int = 2) -> dict[str, Ship]:
+    """A fouled pair; with wind from SW, b lies directly downwind (NE) of a."""
+    return {
+        "a": fouled_ship("a", (10, 10), {"b": 1}, counter_a),
+        "b": fouled_ship("b", (11, 9), {"a": 1}, counter_b),
+    }
+
+
+def cube_offset(before: Ship, after: Ship) -> tuple[int, ...]:
+    old, new = offset_to_cube(before.bow_hex), offset_to_cube(after.bow_hex)
+    return tuple(n - o for o, n in zip(old, new, strict=True))
+
+
+def test_fouled_pair_drifts_together_through_its_own_hexes():
+    """A partner downwind does not block its group; both move by one offset."""
+    ships = fouled_pair()
+
+    updated, result = apply_drift(ships, WindDirection.SW, 30, 20, 3)
+
+    assert [e.event_type for e in result.events] == ["drift", "drift"]
+    assert updated["a"].bow_hex == ships["b"].bow_hex
+    assert updated["a"].stern_hex == ships["b"].stern_hex
+    assert updated["b"].bow_hex == HexCoord(col=12, row=9)
+    assert updated["b"].stern_hex == HexCoord(col=12, row=10)
+    assert cube_offset(ships["a"], updated["a"]) == cube_offset(ships["b"], updated["b"])
+    for ship_id in ("a", "b"):
+        assert updated[ship_id].facing == ships[ship_id].facing
+        assert updated[ship_id].turns_without_bow_advance == 0
+
+
+def test_whole_group_drifts_when_one_ship_is_due():
+    ships = fouled_pair(counter_a=2, counter_b=1)
+
+    updated, result = apply_drift(ships, WindDirection.SW, 30, 20, 3)
+
+    assert sorted(result.drifted_ships) == ["a", "b"]
+    assert updated["b"].bow_hex == HexCoord(col=12, row=9)
+    assert updated["a"].turns_without_bow_advance == 0
+    assert updated["b"].turns_without_bow_advance == 0
+
+
+def test_group_blocked_by_other_ship_keeps_counters():
+    ships = fouled_pair(counter_a=2, counter_b=1)
+    ships["c"] = create_test_ship(ship_id="c", name="C", bow=(12, 8)).model_copy(
+        update={"stern_hex": HexCoord(col=12, row=9)}
+    )
+
+    updated, result = apply_drift(ships, WindDirection.SW, 30, 20, 3)
+
+    blocked = [e for e in result.events if e.event_type == "drift_blocked"]
+    assert [e.metadata["ship_id"] for e in blocked] == ["a", "b"]
+    for event in blocked:
+        assert event.metadata["reason"] == "occupied"
+        assert event.metadata["blocking_ship_ids"] == ["c"]
+    assert result.drifted_ships == {}
+    assert updated["a"] == ships["a"]
+    assert updated["b"] == ships["b"]
+    assert updated["a"].turns_without_bow_advance == 2
+    assert updated["b"].turns_without_bow_advance == 1
+
+
+def test_group_blocked_by_map_edge_keeps_counters():
+    ships = fouled_pair()
+
+    # b's drift would put it in column 12, off a 12-column map.
+    updated, result = apply_drift(ships, WindDirection.SW, 12, 20, 3)
+
+    blocked = [e for e in result.events if e.event_type == "drift_blocked"]
+    assert [e.metadata["ship_id"] for e in blocked] == ["a", "b"]
+    for event in blocked:
+        assert event.metadata["reason"] == "out_of_bounds"
+        assert event.metadata["blocking_ship_ids"] == []
+    assert updated["a"] == ships["a"]
+    assert updated["b"] == ships["b"]
+
+
+def test_newly_fouled_group_does_not_drift_and_restarts_its_counters():
+    """A pair that fouled this turn skips drift, and its counters restart at 0."""
+    ships = fouled_pair()
+    ships["b"] = ships["b"].model_copy(update={"fouled_with": {"a": 1, "c": 3}})
+    ships["c"] = fouled_ship("c", (20, 10), {"b": 3}, counter=1)
+
+    updated, result = apply_drift(ships, WindDirection.SW, 30, 20, 3)
+
+    assert result.events == []
+    for ship_id in ("a", "b", "c"):
+        assert updated[ship_id].bow_hex == ships[ship_id].bow_hex
+    assert updated["a"].turns_without_bow_advance == 2
+    assert updated["b"].turns_without_bow_advance == 0
+    assert updated["c"].turns_without_bow_advance == 0
+
+
+def test_check_and_apply_drift_restarts_newly_fouled_counter():
+    ships = fouled_pair(counter_a=1, counter_b=1)
+    for ship_id, other_id in (("a", "b"), ("b", "a")):
+        ships[ship_id] = ships[ship_id].model_copy(update={"fouled_with": {other_id: 2}})
+
+    updated, result = check_and_apply_drift(
+        ships, {"a": False, "b": False}, WindDirection.SW, 30, 20, 2
+    )
+
+    assert result.events == []
+    assert updated["a"].turns_without_bow_advance == 0
+    assert updated["b"].turns_without_bow_advance == 0

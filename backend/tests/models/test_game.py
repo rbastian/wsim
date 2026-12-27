@@ -217,3 +217,54 @@ def test_game_validation_positive_turn_number() -> None:
             wind_direction=WindDirection.SW,
             ships={"ship_1": ship1},
         )
+
+
+def fouled_game(**fouled_with: dict[str, int]) -> dict:
+    """Game data with two ships and the given fouled_with entries."""
+    ships = {
+        "ship_1": create_test_ship("ship_1", "HMS Test", Side.P1, 5, 10),
+        "ship_2": create_test_ship("ship_2", "FS Test", Side.P2, 15, 10),
+    }
+    data = Game(
+        id="game_1",
+        scenario_id="test_scenario",
+        map_width=25,
+        map_height=20,
+        wind_direction=WindDirection.SW,
+        ships=ships,
+    ).model_dump(mode="json")
+    for ship_id, entries in fouled_with.items():
+        data["ships"][ship_id]["fouled_with"] = entries
+    return data
+
+
+def test_game_with_mutual_fouling_loads() -> None:
+    game = Game.model_validate(fouled_game(ship_1={"ship_2": 3}, ship_2={"ship_1": 3}))
+    assert game.ships["ship_1"].fouled is True
+    assert game.ships["ship_2"].fouled is True
+
+
+def test_saved_game_with_old_fouled_flag_loads_unfouled() -> None:
+    data = fouled_game()
+    for ship in data["ships"].values():
+        ship["fouled"] = True
+        del ship["fouled_with"]
+
+    game = Game.model_validate(data)
+
+    assert all(ship.fouled_with == {} for ship in game.ships.values())
+    assert all(not ship.fouled for ship in game.ships.values())
+
+
+@pytest.mark.parametrize(
+    "fouled_with",
+    [
+        {"ship_1": {"ship_2": 3}},  # one-sided
+        {"ship_1": {"ship_1": 3}},  # the ship itself
+        {"ship_1": {"ghost": 3}},  # a missing ship
+    ],
+    ids=["one_sided", "self", "missing"],
+)
+def test_invalid_fouled_with_fails_validation(fouled_with: dict[str, dict[str, int]]) -> None:
+    with pytest.raises(ValidationError, match="fouled"):
+        Game.model_validate(fouled_game(**fouled_with))

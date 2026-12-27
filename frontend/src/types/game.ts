@@ -40,6 +40,7 @@ export interface Ship {
   load_L: LoadState;
   load_R: LoadState;
   fouled: boolean;
+  fouled_with: Record<string, number>;
   struck: boolean;
   turns_without_bow_advance: number;
 }

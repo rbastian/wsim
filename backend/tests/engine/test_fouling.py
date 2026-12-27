@@ -1,38 +1,30 @@
-"""Tests for fouling system."""
+"""Tests for the Fouling Table roll, fouling records and fouled groups."""
 
 import pytest
 
 from wsim_core.engine import (
+    CollisionRecord,
     FoulingResult,
-    SeededRNG,
     apply_fouling,
-    check_and_apply_fouling,
-    check_fouling,
+    fouled_groups,
+    parse_movement,
+    roll_fouling,
 )
+from wsim_core.engine.movement_parser import ParsedMovement
 from wsim_core.models.common import Facing, LoadState, Side
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
 
-# ============================================================================
-# Test Fixtures
-# ============================================================================
+from .fixed_rng import FixedRNG
 
 
-@pytest.fixture
-def rng() -> SeededRNG:
-    """Create a seeded RNG for deterministic tests."""
-    return SeededRNG(seed=42)
-
-
-@pytest.fixture
-def ship_p1() -> Ship:
-    """Create P1 ship."""
+def make_ship(ship_id: str, name: str, col: int, fouled_with: dict[str, int] | None = None) -> Ship:
     return Ship(
-        id="p1_ship_1",
-        name="HMS Test",
+        id=ship_id,
+        name=name,
         side=Side.P1,
-        bow_hex=HexCoord(col=10, row=10),
-        stern_hex=HexCoord(col=10, row=11),
+        bow_hex=HexCoord(col=col, row=10),
+        stern_hex=HexCoord(col=col, row=11),
         facing=Facing.N,
         battle_sail_speed=4,
         guns_L=10,
@@ -43,337 +35,204 @@ def ship_p1() -> Ship:
         marines=2,
         load_L=LoadState.ROUNDSHOT,
         load_R=LoadState.ROUNDSHOT,
-        fouled=False,
+        fouled_with=fouled_with or {},
     )
 
 
 @pytest.fixture
-def ship_p2() -> Ship:
-    """Create P2 ship."""
-    return Ship(
-        id="p2_ship_1",
-        name="FS Vengeur",
-        side=Side.P2,
-        bow_hex=HexCoord(col=12, row=10),
-        stern_hex=HexCoord(col=13, row=10),
-        facing=Facing.NW,
-        battle_sail_speed=4,
-        guns_L=10,
-        guns_R=10,
-        hull=12,
-        rigging=10,
-        crew=10,
-        marines=2,
-        load_L=LoadState.ROUNDSHOT,
-        load_R=LoadState.ROUNDSHOT,
-        fouled=False,
+def ships() -> dict[str, Ship]:
+    return {
+        "a": make_ship("a", "HMS Alpha", 4),
+        "b": make_ship("b", "FS Bravo", 6),
+        "c": make_ship("c", "USS Charlie", 8),
+    }
+
+
+def record(a: str = "a", b: str = "b") -> CollisionRecord:
+    return CollisionRecord(
+        step=1,
+        hexes=[HexCoord(col=5, row=10)],
+        ship_ids=[a, b],
+        staying_ship_ids=[a],
+        reverted_ship_ids=[b],
+        rule="die_roll",
+        rolls={a: [5], b: [2]},
     )
 
 
+def plotted(**orders: str) -> dict[str, ParsedMovement]:
+    return {ship_id: parse_movement(order) for ship_id, order in orders.items()}
+
+
 # ============================================================================
-# Fouling Check Tests
+# Fouling roll (acceptance 1)
 # ============================================================================
 
 
-def test_check_fouling_single_ship(ship_p1: Ship, rng: SeededRNG):
-    """Test fouling check with single ship (should not foul)."""
-    ships = {"p1_ship_1": ship_p1}
-    result = check_fouling(ship_ids=["p1_ship_1"], ships=ships, rng=rng, turn_number=1)
+def test_double_six_always_fouls(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="1", b="1"), FixedRNG([6, 6]), turn=3)
 
+    assert result.dice == (6, 6)
+    assert result.natural_12 is True
+    assert result.fouled is True
+    assert result.events[0].metadata["natural_12"] is True
+
+
+def test_nine_with_no_modifiers_does_not_foul(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="1", b="2"), FixedRNG([4, 5]), turn=1)
+
+    assert result.modifiers == {}
+    assert result.total == 9
+    assert result.natural_12 is False
     assert result.fouled is False
-    assert result.roll == 0
-    assert len(result.events) == 0
 
 
-def test_check_fouling_no_ships(rng: SeededRNG):
-    """Test fouling check with no ships."""
-    result = check_fouling(ship_ids=[], ships={}, rng=rng, turn_number=1)
+def test_eight_with_both_ships_stationary_fouls(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="0", b="0"), FixedRNG([4, 4]), turn=1)
 
-    assert result.fouled is False
-    assert result.roll == 0
-    assert len(result.events) == 0
-
-
-def test_check_fouling_two_ships_roll_low(ship_p1: Ship, ship_p2: Ship):
-    """Test fouling check with roll 1-3 (should foul)."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    # Use seeded RNG to get predictable rolls
-    # We need to find a seed that gives us a roll <= 3
-    rng = SeededRNG(seed=1)
-    result = check_fouling(ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=1)
-
-    # Check if roll is 1-3 (fouled) or 4-6 (not fouled)
-    if result.roll <= 3:
-        assert result.fouled is True
-    else:
-        assert result.fouled is False
-
-    # Verify event was created
-    assert len(result.events) == 1
-    assert result.events[0].event_type == "fouling_check"
-    assert result.events[0].metadata["roll"] == result.roll
-    assert result.events[0].metadata["fouled"] == result.fouled
+    assert result.modifiers == {"stationary": 2}
+    assert result.total == 10
+    assert result.fouled is True
 
 
-def test_check_fouling_two_ships_roll_high(ship_p1: Ship, ship_p2: Ship):
-    """Test fouling check with roll 4-6 (should not foul)."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    # Try different seeds to get a roll > 3
-    rng = SeededRNG(seed=100)
-    result = check_fouling(ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=1)
-
-    # Check if roll is 1-3 (fouled) or 4-6 (not fouled)
-    if result.roll > 3:
-        assert result.fouled is False
-    else:
-        assert result.fouled is True
-
-    # Verify event was created
-    assert len(result.events) == 1
-    assert result.events[0].event_type == "fouling_check"
-
-
-def test_check_fouling_multiple_ships():
-    """Test fouling check with three ships."""
-    ship1 = Ship(
-        id="ship_1",
-        name="Ship 1",
-        side=Side.P1,
-        bow_hex=HexCoord(col=10, row=10),
-        stern_hex=HexCoord(col=10, row=11),
-        facing=Facing.N,
-        battle_sail_speed=4,
-        guns_L=10,
-        guns_R=10,
-        hull=12,
-        rigging=10,
-        crew=10,
-        marines=2,
-        load_L=LoadState.ROUNDSHOT,
-        load_R=LoadState.ROUNDSHOT,
-        fouled=False,
-    )
-
-    ship2 = ship1.model_copy(deep=True, update={"id": "ship_2", "name": "Ship 2"})
-    ship3 = ship1.model_copy(deep=True, update={"id": "ship_3", "name": "Ship 3"})
-
-    ships = {"ship_1": ship1, "ship_2": ship2, "ship_3": ship3}
-
-    rng = SeededRNG(seed=42)
-    result = check_fouling(
-        ship_ids=["ship_1", "ship_2", "ship_3"], ships=ships, rng=rng, turn_number=1
-    )
-
-    # Should have checked for fouling
-    assert result.roll > 0
-    assert len(result.events) == 1
-    assert len(result.ship_ids) == 3
-
-
-def test_check_fouling_deterministic():
-    """Test that fouling check is deterministic with seeded RNG."""
-    ship1 = Ship(
-        id="ship_1",
-        name="Ship 1",
-        side=Side.P1,
-        bow_hex=HexCoord(col=10, row=10),
-        stern_hex=HexCoord(col=10, row=11),
-        facing=Facing.N,
-        battle_sail_speed=4,
-        guns_L=10,
-        guns_R=10,
-        hull=12,
-        rigging=10,
-        crew=10,
-        marines=2,
-        load_L=LoadState.ROUNDSHOT,
-        load_R=LoadState.ROUNDSHOT,
-        fouled=False,
-    )
-
-    ship2 = ship1.model_copy(deep=True, update={"id": "ship_2", "name": "Ship 2"})
-    ships = {"ship_1": ship1, "ship_2": ship2}
-
-    # Run twice with same seed
-    rng1 = SeededRNG(seed=999)
-    result1 = check_fouling(ship_ids=["ship_1", "ship_2"], ships=ships, rng=rng1, turn_number=1)
-
-    rng2 = SeededRNG(seed=999)
-    result2 = check_fouling(ship_ids=["ship_1", "ship_2"], ships=ships, rng=rng2, turn_number=1)
-
-    # Results should be identical
-    assert result1.roll == result2.roll
-    assert result1.fouled == result2.fouled
+def test_roll_uses_two_dice_from_the_rng(ships: dict[str, Ship]) -> None:
+    rng = FixedRNG([1, 2])
+    roll_fouling(record(), ships, plotted(a="1", b="1"), rng, turn=1)
+    assert rng.calls == 2
 
 
 # ============================================================================
-# Apply Fouling Tests
+# Modifiers (acceptance 2)
 # ============================================================================
 
 
-def test_apply_fouling_when_fouled(ship_p1: Ship, ship_p2: Ship):
-    """Test applying fouled status to ships."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    # Create fouling result that indicates fouling occurred
-    fouling_result = FoulingResult(ship_ids=["p1_ship_1", "p2_ship_1"], fouled=True, roll=2)
-
-    updated_ships = apply_fouling(ships=ships, fouling_result=fouling_result)
-
-    # Both ships should be fouled
-    assert updated_ships["p1_ship_1"].fouled is True
-    assert updated_ships["p2_ship_1"].fouled is True
-
-    # Original ships should not be modified
-    assert ship_p1.fouled is False
-    assert ship_p2.fouled is False
+def test_fast_ships_add_speed_modifier(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="3", b="L1R2"), FixedRNG([1, 1]), turn=1)
+    assert result.modifiers == {"speed": 2}
+    assert result.total == 4
 
 
-def test_apply_fouling_when_not_fouled(ship_p1: Ship, ship_p2: Ship):
-    """Test that fouled status is not applied when fouling didn't occur."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    # Create fouling result that indicates no fouling
-    fouling_result = FoulingResult(ship_ids=["p1_ship_1", "p2_ship_1"], fouled=False, roll=5)
-
-    updated_ships = apply_fouling(ships=ships, fouling_result=fouling_result)
-
-    # Ships should not be fouled
-    assert updated_ships["p1_ship_1"].fouled is False
-    assert updated_ships["p2_ship_1"].fouled is False
-
-    # Should be same as original
-    assert updated_ships == ships
+def test_two_hexes_each_add_no_modifier(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="2", b="2"), FixedRNG([1, 1]), turn=1)
+    assert result.modifiers == {}
 
 
-def test_apply_fouling_to_already_fouled_ship(ship_p1: Ship, ship_p2: Ship):
-    """Test applying fouling to a ship that's already fouled."""
-    # Make P1 already fouled
-    ship_p1_fouled = ship_p1.model_copy(update={"fouled": True})
-    ships = {"p1_ship_1": ship_p1_fouled, "p2_ship_1": ship_p2}
-
-    fouling_result = FoulingResult(ship_ids=["p1_ship_1", "p2_ship_1"], fouled=True, roll=2)
-
-    updated_ships = apply_fouling(ships=ships, fouling_result=fouling_result)
-
-    # Both should be fouled
-    assert updated_ships["p1_ship_1"].fouled is True
-    assert updated_ships["p2_ship_1"].fouled is True
+def test_one_ship_ordered_zero_adds_stationary_one(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="0", b="2"), FixedRNG([1, 1]), turn=1)
+    assert result.modifiers == {"stationary": 1}
 
 
-def test_apply_fouling_partial_ship_ids(ship_p1: Ship, ship_p2: Ship):
-    """Test applying fouling when some ship IDs are not in ships dict."""
-    ships = {"p1_ship_1": ship_p1}  # Only P1, not P2
+def test_ship_with_no_order_counts_as_stationary(ships: dict[str, Ship]) -> None:
+    # A struck ship has no order, so it is missing from plotted.
+    result = roll_fouling(record(), ships, plotted(a="3"), FixedRNG([1, 1]), turn=1)
+    assert result.modifiers == {"stationary": 1, "speed": 1}
 
-    fouling_result = FoulingResult(ship_ids=["p1_ship_1", "p2_ship_1"], fouled=True, roll=2)
 
-    updated_ships = apply_fouling(ships=ships, fouling_result=fouling_result)
-
-    # P1 should be fouled
-    assert updated_ships["p1_ship_1"].fouled is True
-
-    # P2 should not be in updated ships (wasn't in original)
-    assert "p2_ship_1" not in updated_ships
+def test_turn_only_order_is_not_stationary(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="L", b="2"), FixedRNG([1, 1]), turn=1)
+    assert result.modifiers == {}
 
 
 # ============================================================================
-# Combined Check and Apply Tests
+# Event
 # ============================================================================
 
 
-def test_check_and_apply_fouling_integration(ship_p1: Ship, ship_p2: Ship):
-    """Test integrated check and apply fouling."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    # Use seed that gives roll <= 3
-    rng = SeededRNG(seed=1)
-    updated_ships, fouling_result = check_and_apply_fouling(
-        ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=1
-    )
-
-    # Check that fouling result was created
-    assert fouling_result.roll > 0
-    assert len(fouling_result.events) == 1
-
-    # If fouling occurred, ships should be fouled
-    if fouling_result.fouled:
-        assert updated_ships["p1_ship_1"].fouled is True
-        assert updated_ships["p2_ship_1"].fouled is True
-    else:
-        assert updated_ships["p1_ship_1"].fouled is False
-        assert updated_ships["p2_ship_1"].fouled is False
-
-
-def test_check_and_apply_fouling_preserves_other_state(ship_p1: Ship, ship_p2: Ship):
-    """Test that fouling doesn't modify other ship state."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    rng = SeededRNG(seed=1)
-    updated_ships, _ = check_and_apply_fouling(
-        ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=1
-    )
-
-    # Other ship properties should be unchanged
-    assert updated_ships["p1_ship_1"].hull == ship_p1.hull
-    assert updated_ships["p1_ship_1"].crew == ship_p1.crew
-    assert updated_ships["p1_ship_1"].bow_hex == ship_p1.bow_hex
-    assert updated_ships["p1_ship_1"].facing == ship_p1.facing
-
-
-# ============================================================================
-# Event Logging Tests
-# ============================================================================
-
-
-def test_fouling_event_includes_ship_names(ship_p1: Ship, ship_p2: Ship):
-    """Test that fouling event includes ship names."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    rng = SeededRNG(seed=42)
-    result = check_fouling(ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=1)
+def test_fouling_check_event(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record(), ships, plotted(a="0", b="3"), FixedRNG([5, 4]), turn=7)
 
     assert len(result.events) == 1
     event = result.events[0]
-
-    # Event summary should mention both ships
-    assert "HMS Test" in event.summary
-    assert "FS Vengeur" in event.summary
-
-
-def test_fouling_event_includes_roll_and_outcome(ship_p1: Ship, ship_p2: Ship):
-    """Test that fouling event includes roll and outcome."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
-
-    rng = SeededRNG(seed=42)
-    result = check_fouling(ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=1)
-
-    event = result.events[0]
-
-    # Event should have roll in metadata
-    assert "roll" in event.metadata
-    assert event.metadata["roll"] == result.roll
-
-    # Event should have fouled status in metadata
-    assert "fouled" in event.metadata
-    assert event.metadata["fouled"] == result.fouled
-
-    # Summary should mention the outcome
-    if result.fouled:
-        assert "become fouled" in event.summary.lower()
-    else:
-        assert "avoid fouling" in event.summary.lower()
+    assert event.event_type == "fouling_check"
+    assert event.turn_number == 7
+    assert event.phase.value == "movement"
+    assert event.metadata == {
+        "ship_ids": ["a", "b"],
+        "dice": [5, 4],
+        "modifiers": {"stationary": 1, "speed": 1},
+        "total": 11,
+        "natural_12": False,
+        "fouled": True,
+    }
+    assert "HMS Alpha" in event.summary
+    assert "FS Bravo" in event.summary
+    assert "5" in event.summary and "4" in event.summary
+    assert "11" in event.summary
+    assert "foul" in event.summary.lower()
 
 
-def test_fouling_event_turn_and_phase(ship_p1: Ship, ship_p2: Ship):
-    """Test that fouling event has correct turn number and phase."""
-    ships = {"p1_ship_1": ship_p1, "p2_ship_1": ship_p2}
+def test_result_fields(ships: dict[str, Ship]) -> None:
+    result = roll_fouling(record("b", "c"), ships, plotted(b="1", c="1"), FixedRNG([2, 3]), turn=1)
+    assert isinstance(result, FoulingResult)
+    assert result.ship_ids == ["b", "c"]
 
-    rng = SeededRNG(seed=42)
-    result = check_fouling(ship_ids=["p1_ship_1", "p2_ship_1"], ships=ships, rng=rng, turn_number=5)
 
-    event = result.events[0]
+# ============================================================================
+# Applying a fouling (acceptance 4)
+# ============================================================================
 
-    assert event.turn_number == 5
-    assert event.phase == "movement"
+
+def fouled_result(a: str = "a", b: str = "b", fouled: bool = True) -> FoulingResult:
+    return FoulingResult(
+        ship_ids=[a, b],
+        dice=(6, 6),
+        modifiers={},
+        total=12,
+        natural_12=True,
+        fouled=fouled,
+    )
+
+
+def test_apply_fouling_records_both_ships_with_turn(ships: dict[str, Ship]) -> None:
+    updated = apply_fouling(ships, fouled_result(), turn=4)
+
+    assert updated["a"].fouled_with == {"b": 4}
+    assert updated["b"].fouled_with == {"a": 4}
+    assert updated["a"].fouled is True
+    assert updated["b"].fouled is True
+    assert updated["c"].fouled_with == {}
+    # The input is not changed.
+    assert ships["a"].fouled_with == {}
+
+
+def test_apply_fouling_does_nothing_when_not_fouled(ships: dict[str, Ship]) -> None:
+    updated = apply_fouling(ships, fouled_result(fouled=False), turn=4)
+    assert all(not ship.fouled for ship in updated.values())
+
+
+def test_second_fouling_of_same_pair_keeps_first_turn(ships: dict[str, Ship]) -> None:
+    once = apply_fouling(ships, fouled_result(), turn=2)
+    twice = apply_fouling(once, fouled_result(), turn=5)
+
+    assert twice["a"].fouled_with == {"b": 2}
+    assert twice["b"].fouled_with == {"a": 2}
+
+
+def test_new_partner_adds_a_key(ships: dict[str, Ship]) -> None:
+    once = apply_fouling(ships, fouled_result("a", "b"), turn=2)
+    twice = apply_fouling(once, fouled_result("b", "c"), turn=5)
+
+    assert twice["b"].fouled_with == {"a": 2, "c": 5}
+    assert twice["c"].fouled_with == {"b": 5}
+    assert twice["a"].fouled_with == {"b": 2}
+
+
+# ============================================================================
+# Fouled groups
+# ============================================================================
+
+
+def test_fouled_groups_links_ships_through_partners() -> None:
+    ships = {
+        "a": make_ship("a", "A", 2, {"b": 1}),
+        "b": make_ship("b", "B", 4, {"a": 1, "c": 2}),
+        "c": make_ship("c", "C", 6, {"b": 2}),
+        "d": make_ship("d", "D", 8, {"e": 1}),
+        "e": make_ship("e", "E", 10, {"d": 1}),
+        "f": make_ship("f", "F", 12),
+    }
+    assert fouled_groups(ships) == [{"a", "b", "c"}, {"d", "e"}]
+
+
+def test_fouled_groups_empty_when_nobody_is_fouled(ships: dict[str, Ship]) -> None:
+    assert fouled_groups(ships) == []

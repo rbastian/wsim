@@ -587,7 +587,6 @@ def test_execute_simultaneous_movement_preserves_ship_attributes():
         marines=2,
         load_L=LoadState.ROUNDSHOT,
         load_R=LoadState.ROUNDSHOT,
-        fouled=False,
         struck=False,
         turns_without_bow_advance=1,
     )
@@ -611,6 +610,6 @@ def test_execute_simultaneous_movement_preserves_ship_attributes():
     assert updated_ships["ship1"].marines == ship.marines
     assert updated_ships["ship1"].load_L == ship.load_L
     assert updated_ships["ship1"].load_R == ship.load_R
-    assert updated_ships["ship1"].fouled == ship.fouled
+    assert updated_ships["ship1"].fouled_with == ship.fouled_with
     assert updated_ships["ship1"].struck == ship.struck
     assert updated_ships["ship1"].turns_without_bow_advance == ship.turns_without_bow_advance

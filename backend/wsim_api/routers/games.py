@@ -15,14 +15,14 @@ from wsim_core.engine.combat import (
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
-from wsim_core.engine.fouling import check_and_apply_fouling
+from wsim_core.engine.fouling import apply_fouling, roll_fouling
 from wsim_core.engine.movement_executor import (
     MovementExecutionError,
     execute_simultaneous_movement,
 )
 from wsim_core.engine.movement_parser import (
-    MovementActionType,
     MovementParseError,
+    is_no_movement,
     parse_movement,
     validate_movement_within_allowance,
 )
@@ -190,10 +190,9 @@ async def delete_game(game_id: str) -> None:
 def _is_no_movement(movement_string: str) -> bool:
     """Return True if the order parses to no movement (the '0' order)."""
     try:
-        parsed = parse_movement(movement_string)
+        return is_no_movement(parse_movement(movement_string))
     except MovementParseError:
         return False
-    return all(action.action_type == MovementActionType.NO_MOVEMENT for action in parsed.actions)
 
 
 def _side_all_struck(game: Game, side: str) -> bool:
@@ -307,13 +306,20 @@ async def submit_orders(
             detail=f"Missing orders for ships: {', '.join(missing_names)}",
         )
 
-    # A struck ship may only be given the no-movement order
+    # A struck or fouled ship may only be given the no-movement order
     for order in request.orders:
         ship = game.ships[order.ship_id]
-        if ship.struck and not _is_no_movement(order.movement_string):
+        if _is_no_movement(order.movement_string):
+            continue
+        if ship.struck:
             raise HTTPException(
                 status_code=400,
                 detail=f"{ship.name} has struck and cannot move",
+            )
+        if ship.fouled:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{ship.name} is fouled and cannot move or turn",
             )
 
     # Create TurnOrders
@@ -451,8 +457,8 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     1. Parse movement orders for all ships
     2. Execute simultaneous movement step-by-step
     3. Detect and resolve collisions
-    4. Apply fouling to colliding ships
-    5. Update drift tracking and apply drift
+    4. Roll on the Fouling Table for each collision
+    5. Update drift tracking and apply drift; fouled groups drift together
     6. Transition to COMBAT phase
 
     Args:
@@ -498,8 +504,11 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     # Create RNG for this resolution (unseeded for normal play)
     rng = create_rng()
 
-    # Parse movement orders for all ships
-    parsed_movements = {}
+    # Parse movement orders. A fouled ship cannot move or turn, whatever its
+    # stored order, so its order is neither parsed nor checked.
+    submitted_orders: dict[str, str] = {}
+    plotted = {}
+    no_movement = parse_movement("0")
     try:
         # Combine both players' orders
         all_orders = (game.p1_orders.orders if game.p1_orders else []) + (
@@ -508,9 +517,14 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
 
         for order in all_orders:
             ship = game.get_ship(order.ship_id)
+            if ship.fouled:
+                submitted_orders[order.ship_id] = order.movement_string
+                plotted[order.ship_id] = no_movement
+                continue
             parsed = parse_movement(order.movement_string)
             validate_movement_within_allowance(parsed, ship.battle_sail_speed)
-            parsed_movements[order.ship_id] = parsed
+            submitted_orders[order.ship_id] = parsed.original_notation
+            plotted[order.ship_id] = parsed
 
     except (KeyError, MovementParseError) as e:
         raise HTTPException(
@@ -522,7 +536,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     try:
         updated_ships, movement_result = execute_simultaneous_movement(
             ships=game.ships,
-            movements=parsed_movements,
+            movements=plotted,
             map_width=game.map_width,
             map_height=game.map_height,
             rng=rng,
@@ -553,7 +567,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
                 metadata={
                     "ship_id": ship_id,
                     "ship_name": ship.name,
-                    "movement_string": parsed_movements[ship_id].original_notation,
+                    "movement_string": submitted_orders[ship_id],
                     "executed_movement": movement_result.executed_movements[ship_id],
                     "bow_advanced": bow_advanced,
                     "final_position": {
@@ -565,16 +579,16 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             )
         )
 
-    # Log each collision, then check the pair for fouling
+    # Log each collision, then roll on the Fouling Table for the pair
     resolved_ships = updated_ships
     for record in movement_result.collisions:
         all_events.append(create_collision_event(record, resolved_ships, turn))
-        resolved_ships, fouling_result = check_and_apply_fouling(
-            ship_ids=record.ship_ids, ships=resolved_ships, rng=rng, turn_number=turn
-        )
+        fouling_result = roll_fouling(record, resolved_ships, plotted, rng, turn)
         all_events.extend(fouling_result.events)
+        resolved_ships = apply_fouling(resolved_ships, fouling_result, turn)
 
-    # Update drift tracking and apply drift
+    # Update drift tracking and apply drift; fouled groups drift together, and
+    # ships that fouled this turn do not drift until turn + 2
     drifted_ships, drift_result = check_and_apply_drift(
         ships=resolved_ships,
         movement_result=movement_result.ships_moved,

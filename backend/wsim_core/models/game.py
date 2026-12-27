@@ -1,6 +1,8 @@
 """Game state model."""
 
-from pydantic import BaseModel, Field
+from typing import Self
+
+from pydantic import BaseModel, Field, model_validator
 
 from .common import GamePhase, WindDirection
 from .events import EventLogEntry
@@ -44,6 +46,22 @@ class Game(BaseModel):
     victory_condition: str = Field(default="first_struck", description="Victory condition type")
     game_ended: bool = Field(default=False, description="Whether the game has ended")
     winner: str | None = Field(default=None, description="Winner side (P1, P2, or None for draw)")
+
+    @model_validator(mode="after")
+    def _check_fouled_with(self) -> Self:
+        """Every fouled_with entry names another existing ship that records it back."""
+        for ship_id, ship in self.ships.items():
+            for other_id in ship.fouled_with:
+                if other_id == ship_id:
+                    raise ValueError(f"Ship {ship_id} is fouled with itself")
+                if other_id not in self.ships:
+                    raise ValueError(f"Ship {ship_id} is fouled with missing ship {other_id}")
+                if ship_id not in self.ships[other_id].fouled_with:
+                    raise ValueError(
+                        f"Ship {ship_id} is fouled with {other_id}, but {other_id} "
+                        f"is not fouled with {ship_id}"
+                    )
+        return self
 
     def get_ship(self, ship_id: str) -> Ship:
         """Get a ship by ID.

@@ -21,6 +21,10 @@ CollisionRule = Literal["held", "bow_over_turning_stern", "die_roll"]
 MAX_TIES = 10
 
 
+class CollisionResolutionError(ValueError):
+    """Raised when collisions cannot be resolved, because ships overlap before the step."""
+
+
 class CollisionRecord(BaseModel):
     """One collision between a pair of ships at one movement step."""
 
@@ -189,7 +193,15 @@ def resolve_step_collisions(
 
     Returns:
         The ships with collisions resolved, and the collision records in order.
+
+    Raises:
+        CollisionResolutionError: If two ships share a hex in before, since a
+            reverting ship could then never clear the overlap.
     """
+    if overlapping := _overlapping_pairs(before):
+        names = "; ".join(f"{a} and {b}" for a, b in overlapping)
+        raise CollisionResolutionError(f"Ships share a hex before step {step}: {names}")
+
     ships = dict(after)
     records: list[CollisionRecord] = []
 

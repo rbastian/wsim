@@ -410,7 +410,7 @@ def test_initialize_game_from_scenario():
     assert ship1.marines == 2
     assert ship1.load_L == LoadState.ROUNDSHOT
     assert ship1.load_R == LoadState.EMPTY
-    assert ship1.fouled is False
+    assert ship1.fouled_with == {}
     assert ship1.struck is False
     assert ship1.turns_without_bow_advance == 0
 

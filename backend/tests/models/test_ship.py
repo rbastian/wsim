@@ -45,7 +45,8 @@ def test_ship_creation_minimal() -> None:
     assert ship.marines == 2
     assert ship.load_L == LoadState.ROUNDSHOT
     assert ship.load_R == LoadState.ROUNDSHOT
-    assert ship.fouled is False  # Default
+    assert ship.fouled_with == {}  # Default
+    assert ship.fouled is False
     assert ship.struck is False  # Default
     assert ship.turns_without_bow_advance == 0  # Default
 
@@ -153,10 +154,11 @@ def test_ship_status_flags() -> None:
         marines=2,
         load_L=LoadState.ROUNDSHOT,
         load_R=LoadState.ROUNDSHOT,
-        fouled=True,
+        fouled_with={"other_ship": 3},
         struck=False,
     )
 
+    assert ship.fouled_with == {"other_ship": 3}
     assert ship.fouled is True
     assert ship.struck is False
 
@@ -183,3 +185,49 @@ def test_ship_drift_tracking() -> None:
     )
 
     assert ship.turns_without_bow_advance == 2
+
+
+def make_ship(**overrides: object) -> Ship:
+    fields: dict[str, object] = {
+        "id": "test_ship",
+        "name": "HMS Test",
+        "side": "P1",
+        "bow_hex": {"col": 5, "row": 10},
+        "stern_hex": {"col": 5, "row": 11},
+        "facing": "N",
+        "battle_sail_speed": 4,
+        "guns_L": 10,
+        "guns_R": 10,
+        "hull": 12,
+        "rigging": 10,
+        "crew": 10,
+        "marines": 2,
+        "load_L": "R",
+        "load_R": "R",
+    }
+    return Ship.model_validate(fields | overrides)
+
+
+def test_fouled_is_in_api_output() -> None:
+    """'fouled' is computed from fouled_with and serialized with it."""
+    assert make_ship().model_dump(mode="json")["fouled"] is False
+    dumped = make_ship(fouled_with={"other": 2}).model_dump(mode="json")
+    assert dumped["fouled"] is True
+    assert dumped["fouled_with"] == {"other": 2}
+
+
+def test_old_fouled_key_is_ignored() -> None:
+    """A saved ship with the old 'fouled' flag loads with no fouling."""
+    ship = make_ship(fouled=True)
+    assert ship.fouled_with == {}
+    assert ship.fouled is False
+
+
+def test_dumped_ship_loads_again() -> None:
+    ship = make_ship(fouled_with={"other": 2})
+    assert Ship.model_validate(ship.model_dump(mode="json")) == ship
+
+
+def test_fouled_with_turn_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        make_ship(fouled_with={"other": 0})

@@ -125,7 +125,6 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
             marines=scenario_ship.marines,
             load_L=scenario_ship.initial_load.L,
             load_R=scenario_ship.initial_load.R,
-            fouled=False,
             struck=False,
             turns_without_bow_advance=0,
         )

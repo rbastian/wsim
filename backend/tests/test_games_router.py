@@ -10,6 +10,8 @@ from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, GamePhase
 from wsim_core.models.hex import HexCoord
 
+from .engine.fixed_rng import FixedRNG
+
 client = TestClient(app)
 
 
@@ -1846,3 +1848,157 @@ class TestDriftIntoShip:
             (s["stern_hex"]["col"], s["stern_hex"]["row"]) for s in ships
         ]
         assert len(hexes) == len(set(hexes))
+
+
+def set_fouled(game_id: str, ship_a: str, ship_b: str, turn: int = 1) -> None:
+    """Foul two ships with each other in the stored game."""
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    game.ships[ship_a].fouled_with[ship_b] = turn
+    game.ships[ship_b].fouled_with[ship_a] = turn
+    store.update_game(game)
+
+
+def submit_p1_frigate_order(game_id: str, movement_string: str):
+    return client.post(
+        f"/games/{game_id}/turns/1/orders",
+        json={
+            "side": "P1",
+            "orders": [{"ship_id": "p1_frigate_1", "movement_string": movement_string}],
+        },
+    )
+
+
+class TestFouledShipOrders:
+    """Fouled ships cannot move or turn (8.3.6)."""
+
+    @pytest.mark.parametrize("movement_string", ["L", "1", "L1"])
+    def test_movement_order_for_fouled_ship_is_refused(self, movement_string: str) -> None:
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+        set_fouled(game_id, "p1_frigate_1", "p2_frigate_1")
+        name = game_data["state"]["ships"]["p1_frigate_1"]["name"]
+
+        response = submit_p1_frigate_order(game_id, movement_string)
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == f"{name} is fouled and cannot move or turn"
+
+    def test_zero_order_for_fouled_ship_is_accepted(self) -> None:
+        game_id = create_test_game()["game_id"]
+        set_fouled(game_id, "p1_frigate_1", "p2_frigate_1")
+
+        assert submit_p1_frigate_order(game_id, "0").status_code == 200
+
+    def test_struck_and_fouled_ship_gets_the_struck_message(self) -> None:
+        game_data = create_test_game("mvp_two_ship_line_battle_v1")
+        game_id, state = game_data["game_id"], game_data["state"]
+        set_fouled(game_id, "p2_brig_1", "p1_frigate_1")
+        set_struck(game_id, "p2_brig_1")
+        name = state["ships"]["p2_brig_1"]["name"]
+
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": "P2", "orders": get_ship_orders(state, "P2", "1")},
+        )
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == f"{name} has struck and cannot move"
+
+    @pytest.mark.parametrize("stored_order", ["2", "9"])
+    def test_fouled_ship_does_not_move_whatever_its_stored_order(self, stored_order: str) -> None:
+        """A stored order, even one beyond the ship's allowance, does not block the turn."""
+        game_id = create_test_game()["game_id"]
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
+        place_ship(game_id, "p2_frigate_1", (11, 10), Facing.N)
+        set_fouled(game_id, "p1_frigate_1", "p2_frigate_1")
+        assert submit_p1_frigate_order(game_id, "0").status_code == 200
+        # Put a movement order in place behind the API's back.
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None and game.p1_orders is not None
+        game.p1_orders.orders[0].movement_string = stored_order
+        store.update_game(game)
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={
+                "side": "P2",
+                "orders": [{"ship_id": "p2_frigate_1", "movement_string": "0"}],
+            },
+        )
+        assert response.status_code == 200
+
+        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
+
+        assert response.status_code == 200
+        p1 = response.json()["state"]["ships"]["p1_frigate_1"]
+        assert p1["bow_hex"] == {"col": 10, "row": 10}
+        movement = next(
+            e
+            for e in response.json()["events"]
+            if e["event_type"] == "movement" and e["metadata"]["ship_id"] == "p1_frigate_1"
+        )
+        assert movement["metadata"]["movement_string"] == stored_order
+        assert movement["metadata"]["executed_movement"] == "0"
+
+
+class TestFoulingDuringMovement:
+    """A collision rolls on the Fouling Table, and a fouled pair drifts together."""
+
+    @pytest.fixture(autouse=True)
+    def double_sixes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("wsim_api.routers.games.create_rng", lambda: FixedRNG([6]))
+
+    def foul_bow_to_bow(self) -> tuple[str, dict]:
+        """Bows adjacent, sailing at each other: both move back, neither bow advances."""
+        game_id = create_test_game()["game_id"]
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.S)
+        place_ship(game_id, "p2_frigate_1", (10, 11), Facing.N)
+        return game_id, resolve_frigate_movement(game_id, 1, "1", "1")
+
+    def end_turn(self, game_id: str, turn: int) -> None:
+        assert client.post(f"/games/{game_id}/turns/{turn}/resolve/reload").status_code == 200
+        assert client.post(f"/games/{game_id}/turns/{turn}/advance").status_code == 200
+
+    def test_fouling_marks_both_ships_with_the_turn(self) -> None:
+        _, data = self.foul_bow_to_bow()
+
+        checks = [e for e in data["events"] if e["event_type"] == "fouling_check"]
+        assert len(checks) == 1
+        assert checks[0]["metadata"]["natural_12"] is True
+        assert checks[0]["metadata"]["fouled"] is True
+        ships = data["state"]["ships"]
+        assert ships["p1_frigate_1"]["fouled_with"] == {"p2_frigate_1": 1}
+        assert ships["p2_frigate_1"]["fouled_with"] == {"p1_frigate_1": 1}
+        assert ships["p1_frigate_1"]["fouled"] is True
+        assert ships["p2_frigate_1"]["fouled"] is True
+
+    def test_fouled_pair_drifts_together_on_the_second_turn_after(self) -> None:
+        game_id, data = self.foul_bow_to_bow()
+        start = data["state"]["ships"]
+        drift_types = {"drift", "drift_blocked"}
+        assert not [e for e in data["events"] if e["event_type"] in drift_types]
+        for ship in start.values():
+            assert ship["turns_without_bow_advance"] == 0
+
+        self.end_turn(game_id, 1)
+        data = resolve_frigate_movement(game_id, 2, "0", "0")
+        assert not [e for e in data["events"] if e["event_type"] in drift_types]
+        assert data["state"]["ships"] == start | {
+            ship_id: ship | {"turns_without_bow_advance": 1} for ship_id, ship in start.items()
+        }
+
+        self.end_turn(game_id, 2)
+        data = resolve_frigate_movement(game_id, 3, "0", "0")
+        drifts = [e for e in data["events"] if e["event_type"] == "drift"]
+        assert sorted(e["metadata"]["ship_id"] for e in drifts) == ["p1_frigate_1", "p2_frigate_1"]
+        ships = data["state"]["ships"]
+        # Wind from SW: each hex moves one step NE (even column 10 -> column 11, one row up).
+        assert ships["p1_frigate_1"]["bow_hex"] == {"col": 11, "row": 9}
+        assert ships["p1_frigate_1"]["stern_hex"] == {"col": 11, "row": 8}
+        assert ships["p2_frigate_1"]["bow_hex"] == {"col": 11, "row": 10}
+        assert ships["p2_frigate_1"]["stern_hex"] == {"col": 11, "row": 11}
+        for ship_id, ship in ships.items():
+            assert ship["facing"] == start[ship_id]["facing"]
+            assert ship["turns_without_bow_advance"] == 0
