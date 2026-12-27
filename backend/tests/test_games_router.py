@@ -2443,9 +2443,7 @@ class TestBroadsideFireLog:
             range=2,
             range_bracket="short",
         )
-        monkeypatch.setattr(
-            "wsim_api.routers.games.resolve_broadside_fire", lambda **_: result
-        )
+        monkeypatch.setattr("wsim_api.routers.games.resolve_broadside_fire", lambda **_: result)
         response = client.post(
             f"/games/{game_id}/turns/1/combat/fire",
             json={
