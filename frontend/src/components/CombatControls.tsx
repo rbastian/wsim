@@ -115,8 +115,7 @@ export function CombatControls({
   };
 
   // A side that is done firing cannot fire again this combat phase
-  const side = ship.side;
-  const sideDone = game.combat_done[side];
+  const sideDone = game.combat_done[ship.side];
 
   // Check if ship has any loaded broadsides
   const hasLoadedBroadsides =
@@ -184,7 +183,7 @@ export function CombatControls({
           id="combat-done-reason"
           style={{ margin: "0 0 12px 0", fontSize: "13px", color: "#5a4a3a", fontStyle: "italic" }}
         >
-          {side} is done firing
+          {ship.side} is done firing
         </p>
       )}
 

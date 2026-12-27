@@ -181,6 +181,7 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
             return (
               <button
                 key={side}
+                type="button"
                 className="phase-action-button"
                 onClick={() => handleFinishCombat(side)}
                 {...buttonProps(!done && !loading)}
