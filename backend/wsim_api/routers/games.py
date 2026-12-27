@@ -962,7 +962,8 @@ async def resolve_reload(game_id: str, turn: int) -> ResolveReloadResponse:
 
     This endpoint implements the reload phase:
     1. Reloads all empty broadsides on ships that can reload (not struck)
-    2. Creates event log entries for reload operations
+    2. Creates an event log entry for each ship that reloaded something;
+       no event is logged when nothing reloads
     3. Transitions game phase to RELOAD
     4. Returns updated game state and reload events
 
@@ -1005,7 +1006,8 @@ async def resolve_reload(game_id: str, turn: int) -> ResolveReloadResponse:
     for result in reload_results:
         ship = game.get_ship(result.ship_id)
         event = create_reload_event(result, turn, ship.name)
-        reload_events.append(event)
+        if event is not None:
+            reload_events.append(event)
 
     # Update game state
     game.phase = GamePhase.RELOAD

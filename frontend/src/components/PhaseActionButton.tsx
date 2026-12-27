@@ -84,7 +84,7 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
         case "planning":
           return "Resolving...";
         case "combat":
-          return "Reloading...";
+          return "Ending combat...";
         case "reload":
           return "Advancing...";
         default:
@@ -98,7 +98,7 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
       case "planning":
         return "Resolve Movement ➜";
       case "combat":
-        return "Reload Broadsides ➜";
+        return "End combat ➜";
       case "reload":
         return `Advance to Turn ${game.turn_number + 1} ➜`;
       case "movement":

@@ -1,5 +1,7 @@
 """Tests for broadside reload system."""
 
+import pytest
+
 from wsim_core.engine.reload import (
     ReloadResult,
     can_reload_ship,
@@ -290,8 +292,8 @@ class TestCreateReloadEvent:
         assert "L" in event.summary
         assert "R" not in event.summary or "L, R" not in event.summary
 
-    def test_event_for_no_reloading_needed(self):
-        """Test event creation when no reloading was needed."""
+    def test_no_event_when_nothing_reloaded(self):
+        """No event is created when no broadside was reloaded."""
         result = ReloadResult(
             ship_id="test_ship",
             left_reloaded=False,
@@ -300,12 +302,39 @@ class TestCreateReloadEvent:
             right_final_state=LoadState.ROUNDSHOT,
         )
 
+        assert create_reload_event(result, turn_number=1, ship_name="HMS Swift") is None
+
+
+class TestEndCombatReload:
+    """Reload at end of combat over every combination of fired sides."""
+
+    @pytest.mark.parametrize(
+        "fired",
+        [(), (Broadside.L,), (Broadside.R,), (Broadside.L, Broadside.R)],
+        ids=["none", "L", "R", "both"],
+    )
+    def test_fired_sides_reload_and_event_names_them(self, fired):
+        ship = create_test_ship()
+        for side in fired:
+            mark_broadside_fired(ship, side)
+
+        [result] = reload_all_ships([ship], turn_number=1)
         event = create_reload_event(result, turn_number=1, ship_name="HMS Swift")
 
-        assert "HMS Swift" in event.summary
-        assert "No reloading needed" in event.summary
-        assert event.metadata["left_reloaded"] is False
-        assert event.metadata["right_reloaded"] is False
+        # Fired sides end loaded; unfired sides keep their load
+        assert ship.load_L == LoadState.ROUNDSHOT
+        assert ship.load_R == LoadState.ROUNDSHOT
+        assert result.left_reloaded is (Broadside.L in fired)
+        assert result.right_reloaded is (Broadside.R in fired)
+
+        if not fired:
+            assert event is None
+            return
+
+        assert event is not None
+        assert "No reloading needed" not in event.summary
+        named = event.summary.split("broadside(s) ")[1].split(" with")[0]
+        assert named == ", ".join(side.value for side in fired)
 
 
 class TestLoadStateTransitions:
