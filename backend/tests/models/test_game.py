@@ -268,3 +268,14 @@ def test_saved_game_with_old_fouled_flag_loads_unfouled() -> None:
 def test_invalid_fouled_with_fails_validation(fouled_with: dict[str, dict[str, int]]) -> None:
     with pytest.raises(ValidationError, match="fouled"):
         Game.model_validate(fouled_game(**fouled_with))
+
+
+def test_fouled_pair_with_different_turns_fails_validation() -> None:
+    with pytest.raises(ValidationError, match="fouled"):
+        Game.model_validate(fouled_game(ship_1={"ship_2": 2}, ship_2={"ship_1": 3}))
+
+
+def test_unfouling_state_defaults() -> None:
+    game = Game.model_validate(fouled_game())
+    assert game.unfouling_done == {"P1": False, "P2": False}
+    assert game.unfouling_attempts == []

@@ -6,12 +6,14 @@ from wsim_core.engine import (
     CollisionRecord,
     FoulingResult,
     apply_fouling,
+    apply_unfouling,
     fouled_groups,
     parse_movement,
     roll_fouling,
+    roll_unfouling,
 )
 from wsim_core.engine.movement_parser import ParsedMovement
-from wsim_core.models.common import Facing, LoadState, Side
+from wsim_core.models.common import Facing, GamePhase, LoadState, Side
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
 
@@ -236,3 +238,78 @@ def test_fouled_groups_links_ships_through_partners() -> None:
 
 def test_fouled_groups_empty_when_nobody_is_fouled(ships: dict[str, Ship]) -> None:
     assert fouled_groups(ships) == []
+
+
+@pytest.fixture
+def fouled_ships() -> dict[str, Ship]:
+    return {
+        "a": make_ship("a", "HMS Alpha", 4, {"b": 1}),
+        "b": make_ship("b", "FS Bravo", 6, {"a": 1, "c": 1}),
+        "c": make_ship("c", "USS Charlie", 8, {"b": 1}),
+    }
+
+
+def test_unfouling_ten_unfouls(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("a", "b", False, fouled_ships, FixedRNG([4, 6]), 2)
+    assert result.dice == (4, 6)
+    assert result.modifiers == {}
+    assert result.total == 10
+    assert result.unfouled is True
+
+
+def test_unfouling_nine_stays_fouled(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("a", "b", False, fouled_ships, FixedRNG([4, 5]), 2)
+    assert result.total == 9
+    assert result.unfouled is False
+    assert [e.event_type for e in result.events] == ["unfouling_attempt"]
+
+
+def test_unfouling_nine_with_cut_rigging_unfouls(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("a", "b", True, fouled_ships, FixedRNG([4, 5]), 2)
+    assert result.modifiers == {"cut_rigging": 1}
+    assert result.total == 10
+    assert result.unfouled is True
+
+
+def test_unfouling_double_six_has_no_special_rule(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("a", "b", False, fouled_ships, FixedRNG([6]), 2)
+    assert result.total == 12
+    assert result.unfouled is True
+
+
+def test_unfouling_events_carry_metadata(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("a", "b", True, fouled_ships, FixedRNG([4, 5]), 2)
+
+    attempt, unfouled = result.events
+    assert attempt.event_type == "unfouling_attempt"
+    assert attempt.phase == GamePhase.UNFOULING
+    assert attempt.turn_number == 2
+    assert attempt.metadata == {
+        "ship_id": "a",
+        "partner_ship_id": "b",
+        "dice": [4, 5],
+        "modifiers": {"cut_rigging": 1},
+        "total": 10,
+        "unfouled": True,
+    }
+    for text in ("HMS Alpha", "FS Bravo", "4", "5", "10"):
+        assert text in attempt.summary
+    assert unfouled.event_type == "unfouled"
+    assert unfouled.phase == GamePhase.UNFOULING
+    assert unfouled.metadata == {"ship_ids": ["a", "b"]}
+
+
+def test_apply_unfouling_removes_the_pair_from_both_ships(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("b", "a", False, fouled_ships, FixedRNG([5]), 2)
+
+    updated = apply_unfouling(fouled_ships, result)
+
+    assert updated["a"].fouled_with == {}
+    assert updated["b"].fouled_with == {"c": 1}
+    assert updated["c"].fouled_with == {"b": 1}
+    assert fouled_ships["a"].fouled_with == {"b": 1}
+
+
+def test_apply_unfouling_does_nothing_on_a_failed_roll(fouled_ships: dict[str, Ship]) -> None:
+    result = roll_unfouling("a", "b", False, fouled_ships, FixedRNG([1]), 2)
+    assert apply_unfouling(fouled_ships, result) is fouled_ships

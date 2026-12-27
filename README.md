@@ -20,10 +20,11 @@ A digital implementation of the classic naval combat board game *Wooden Ships & 
 
 This MVP implements the core game loop:
 
-1. **Planning Phase** - Players secretly plot movement orders for their ships
-2. **Movement Phase** - Ships move simultaneously according to plotted orders
-3. **Combat Phase** - Ships fire broadsides at legal targets (closest-target rule)
-4. **Reload Phase** - Fired broadsides are reloaded for the next turn
+1. **Unfouling Phase** - When ships are fouled, players may roll to break them free
+2. **Planning Phase** - Players secretly plot movement orders for their ships
+3. **Movement Phase** - Ships move simultaneously according to plotted orders
+4. **Combat Phase** - Ships fire broadsides at legal targets (closest-target rule)
+5. **Reload Phase** - Fired broadsides are reloaded for the next turn
 
 The game features:
 - Hex-based tactical movement with wind mechanics
@@ -197,7 +198,8 @@ See `.pre-commit-setup.md` for more details.
 
 ### Turn Sequence
 
-Each turn follows four phases:
+Each turn follows four phases. A turn that starts with fouled ships begins with
+an Unfouling Phase (see Fouling below); the game screen does not show it yet.
 
 #### 1. Planning Phase (Blue)
 
@@ -315,10 +317,11 @@ This is a simplified summary. For complete rules, see the Tournament Edition Rul
 - Causes drift for stationary ships
 
 **Phases:**
-1. Planning - Secret order entry
-2. Movement - Simultaneous execution
-3. Combat - Sequential broadside firing
-4. Reload - Restore fired broadsides
+1. Unfouling - Rolls to free fouled ships (only when ships are fouled)
+2. Planning - Secret order entry
+3. Movement - Simultaneous execution
+4. Combat - Sequential broadside firing
+5. Reload - Restore fired broadsides
 
 ### Movement Rules
 
@@ -340,7 +343,11 @@ This is a simplified summary. For complete rules, see the Tournament Edition Rul
 
 - When ships collide, they roll 2d6 on the Fouling Table and may become fouled
 - Fouled ships cannot move or turn, and fouled ships drift together
-- Unfouling arrives with the Unfouling Phase (wsim-pgv.3)
+- A turn that starts with a fouled pair begins with the Unfouling Phase. Either ship
+  of a pair that fouled on an earlier turn may roll 2d6 once per turn for that pair;
+  10 or more unfouls. A ship may cut one rigging box per turn for +1 on a roll
+- Each side ends its Unfouling Phase with done; when both sides are done, or no
+  fouled pair is left, the turn moves to the Planning Phase
 
 ## Accessibility
 
@@ -567,6 +574,20 @@ Mark player ready to proceed
 POST /games/{game_id}/turns/{turn}/resolve/movement
 ```
 Execute simultaneous movement (both players must be ready)
+
+#### Unfouling
+
+```
+POST /games/{game_id}/turns/{turn}/unfouling/attempt
+Body: { "ship_id": "...", "partner_ship_id": "...", "cut_rigging": false }
+```
+Roll on the Unfouling Table for a ship fouled with a partner
+
+```
+POST /games/{game_id}/turns/{turn}/unfouling/done
+Body: { "side": "P1" }
+```
+End a side's Unfouling Phase; when both sides are done, move to planning
 
 #### Combat
 

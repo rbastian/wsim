@@ -67,6 +67,8 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     ships: { [p1.id]: p1, [p2.id]: p2 },
     p1_orders: null,
     p2_orders: null,
+    unfouling_done: { P1: false, P2: false },
+    unfouling_attempts: [],
     event_log: [],
     turn_limit: null,
     victory_condition: "first_struck",

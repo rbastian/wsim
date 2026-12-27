@@ -10,6 +10,14 @@ from .orders import TurnOrders
 from .ship import Ship
 
 
+class UnfoulingAttempt(BaseModel):
+    """One unfouling attempt made this turn."""
+
+    ship_id: str = Field(description="Ship that attempted to unfoul")
+    partner_ship_id: str = Field(description="Ship it tried to unfoul from")
+    cut_rigging: bool = Field(description="Whether the ship cut a rigging box for +1")
+
+
 class Game(BaseModel):
     """Complete game state.
 
@@ -36,6 +44,15 @@ class Game(BaseModel):
     p1_orders: TurnOrders | None = Field(default=None, description="P1 orders for current turn")
     p2_orders: TurnOrders | None = Field(default=None, description="P2 orders for current turn")
 
+    # Unfouling Phase state for the current turn
+    unfouling_done: dict[str, bool] = Field(
+        default_factory=lambda: {"P1": False, "P2": False},
+        description="Whether each side (P1, P2) is done unfouling this turn",
+    )
+    unfouling_attempts: list[UnfoulingAttempt] = Field(
+        default_factory=list, description="Unfouling attempts made this turn"
+    )
+
     # Event log
     event_log: list[EventLogEntry] = Field(
         default_factory=list, description="Complete event history"
@@ -49,7 +66,7 @@ class Game(BaseModel):
 
     @model_validator(mode="after")
     def _check_fouled_with(self) -> Self:
-        """Every fouled_with entry names another existing ship that records it back."""
+        """Every fouled_with entry names another ship that records it back, same turn."""
         for ship_id, ship in self.ships.items():
             for other_id in ship.fouled_with:
                 if other_id == ship_id:
@@ -60,6 +77,10 @@ class Game(BaseModel):
                     raise ValueError(
                         f"Ship {ship_id} is fouled with {other_id}, but {other_id} "
                         f"is not fouled with {ship_id}"
+                    )
+                if self.ships[other_id].fouled_with[ship_id] != ship.fouled_with[other_id]:
+                    raise ValueError(
+                        f"Ships {ship_id} and {other_id} are fouled with different turns"
                     )
         return self
 

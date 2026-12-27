@@ -44,6 +44,7 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
   );
 
   const phaseColors: Record<GamePhase, string> = {
+    unfouling: "#6b4a9e",
     planning: "#2f5f9e",
     movement: "#2f7a4a",
     combat: "#a74a4a",

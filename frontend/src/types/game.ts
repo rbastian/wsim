@@ -10,7 +10,7 @@ export type WindDirection = "N" | "NE" | "SE" | "S" | "SW" | "NW";
 
 export type LoadState = "E" | "R"; // E = Empty, R = Roundshot
 
-export type GamePhase = "planning" | "movement" | "combat" | "reload";
+export type GamePhase = "unfouling" | "planning" | "movement" | "combat" | "reload";
 
 export type Broadside = "L" | "R"; // L = Left, R = Right
 
@@ -75,6 +75,12 @@ export interface EventLogEntry {
   metadata?: Record<string, unknown>;
 }
 
+export interface UnfoulingAttempt {
+  ship_id: string;
+  partner_ship_id: string;
+  cut_rigging: boolean;
+}
+
 export interface Game {
   id: string;
   scenario_id: string;
@@ -86,6 +92,8 @@ export interface Game {
   ships: Record<string, Ship>;
   p1_orders: TurnOrders | null;
   p2_orders: TurnOrders | null;
+  unfouling_done: Record<"P1" | "P2", boolean>;
+  unfouling_attempts: UnfoulingAttempt[];
   event_log: EventLogEntry[];
   turn_limit: number | null;
   victory_condition: string;
