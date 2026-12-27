@@ -331,10 +331,9 @@ class TestEndCombatReload:
             assert event is None
             return
 
+        sides = ", ".join(side.value for side in fired)
         assert event is not None
-        assert "No reloading needed" not in event.summary
-        named = event.summary.split("broadside(s) ")[1].split(" with")[0]
-        assert named == ", ".join(side.value for side in fired)
+        assert event.summary == f"HMS Swift: Reloaded broadside(s) {sides} with roundshot"
 
 
 class TestLoadStateTransitions:
