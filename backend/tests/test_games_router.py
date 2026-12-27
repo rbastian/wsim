@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from wsim_api.main import app
 from wsim_api.store import get_game_store
 from wsim_core.engine.collision import CollisionRecord
+from wsim_core.engine.combat import HitResult
 from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, GamePhase
 from wsim_core.models.hex import HexCoord
@@ -2408,3 +2409,112 @@ class TestUnfoulingDone:
             "ready": True,
         }
         assert state["p1_orders"] is None
+
+
+class TestBroadsideFireLog:
+    """The broadside_fire event says what the target actually lost."""
+
+    @pytest.fixture
+    def game_id(self) -> str:
+        """A game in the combat phase with FS Vengeur in HMS Swift's left broadside arc."""
+        game_id = create_test_game()["game_id"]
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
+        place_ship(game_id, "p2_frigate_1", (8, 10), Facing.N)
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.phase = GamePhase.COMBAT
+        store.update_game(game)
+        return game_id
+
+    def fire(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        game_id: str,
+        aim: str,
+        hits: int,
+        crew_casualties: int = 0,
+        gun_damage: int = 0,
+    ) -> dict:
+        result = HitResult(
+            hits=hits,
+            crew_casualties=crew_casualties,
+            gun_damage=gun_damage,
+            range=2,
+            range_bracket="short",
+        )
+        monkeypatch.setattr(
+            "wsim_api.routers.games.resolve_broadside_fire", lambda **_: result
+        )
+        response = client.post(
+            f"/games/{game_id}/turns/1/combat/fire",
+            json={
+                "ship_id": "p1_frigate_1",
+                "broadside": "L",
+                "target_ship_id": "p2_frigate_1",
+                "aim": aim,
+            },
+        )
+        assert response.status_code == 200, response.json()
+        return response.json()["events"][0]
+
+    def test_hull_broadside_lists_hull_and_crew_lost(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        event = self.fire(monkeypatch, game_id, "hull", hits=2, crew_casualties=2)
+
+        assert event["summary"] == (
+            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): Hull -2, Crew -2"
+        )
+        metadata = event["metadata"]
+        assert metadata["hull_lost"] == 2
+        assert metadata["crew_lost"] == 2
+        assert metadata["rigging_lost"] == 0
+        assert metadata["guns_lost"] == 0
+        assert metadata["hits"] == 2
+        assert metadata["crew_casualties"] == 2
+
+    def test_losses_are_capped_at_what_the_target_had(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p2_frigate_1"].hull = 1
+        store.update_game(game)
+
+        event = self.fire(monkeypatch, game_id, "hull", hits=3)
+
+        assert event["metadata"]["hull_lost"] == 1
+        assert event["summary"].endswith("(aimed at hull): Hull -1")
+
+    def test_rigging_broadside_lists_rigging_lost(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        event = self.fire(monkeypatch, game_id, "rigging", hits=3)
+
+        assert event["summary"].endswith("(aimed at rigging): Rigging -3")
+        assert event["metadata"]["rigging_lost"] == 3
+        assert event["metadata"]["hull_lost"] == 0
+
+    def test_guns_lost_are_listed_last(self, monkeypatch: pytest.MonkeyPatch, game_id: str) -> None:
+        event = self.fire(monkeypatch, game_id, "hull", hits=1, crew_casualties=1, gun_damage=2)
+
+        assert event["summary"].endswith("(aimed at hull): Hull -1, Crew -1, Guns -2")
+        assert event["metadata"]["guns_lost"] == 2
+
+    def test_broadside_with_no_losses_says_no_damage(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        event = self.fire(monkeypatch, game_id, "hull", hits=0)
+
+        assert event["summary"] == (
+            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage"
+        )
+        metadata = event["metadata"]
+        assert [metadata[k] for k in ("hull_lost", "rigging_lost", "crew_lost", "guns_lost")] == [
+            0,
+            0,
+            0,
+            0,
+        ]

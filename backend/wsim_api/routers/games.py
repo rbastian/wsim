@@ -761,8 +761,16 @@ async def fire_broadside(
         initial_crew=initial_crew,
     )
 
-    # Apply damage to target ship
+    # Apply damage to target ship, recording what it actually lost
+    before = target_ship.model_copy()
     apply_damage(target_ship, hit_result, aim, broadside)
+    losses = {
+        "Hull": before.hull - target_ship.hull,
+        "Rigging": before.rigging - target_ship.rigging,
+        "Crew": before.crew - target_ship.crew,
+        "Guns": (before.guns_L + before.guns_R) - (target_ship.guns_L + target_ship.guns_R),
+    }
+    loss_text = ", ".join(f"{name} -{lost}" for name, lost in losses.items() if lost) or "no damage"
 
     # Mark broadside as fired (empty)
     if broadside == Broadside.L:
@@ -777,8 +785,7 @@ async def fire_broadside(
         event_type="broadside_fire",
         summary=(
             f"{firing_ship.name} fired {request.broadside} broadside at {target_ship.name} "
-            f"(aiming at {aim.value}): {hit_result.hits} hits, "
-            f"{hit_result.crew_casualties} crew casualties"
+            f"(aimed at {aim.value}): {loss_text}"
         ),
         metadata={
             "firing_ship_id": firing_ship.id,
@@ -792,6 +799,10 @@ async def fire_broadside(
             "hits": hit_result.hits,
             "crew_casualties": hit_result.crew_casualties,
             "gun_damage": hit_result.gun_damage,
+            "hull_lost": losses["Hull"],
+            "rigging_lost": losses["Rigging"],
+            "crew_lost": losses["Crew"],
+            "guns_lost": losses["Guns"],
             "die_rolls": hit_result.die_rolls,
             "modifiers": hit_result.modifiers_applied,
             "target_state_after": {
