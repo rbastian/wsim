@@ -101,6 +101,95 @@ describe("GamePage event log", () => {
     expect(within(fireEntry).getByText("Crew casualties: 2")).toBeInTheDocument();
   });
 
+  it("shows what a hull broadside took off the target", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({
+            phase: "combat",
+            event_type: "broadside_fire",
+            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at hull): Hull -2, Crew -2",
+            metadata: {
+              aim: "hull",
+              hits: 2,
+              crew_casualties: 2,
+              gun_damage: 0,
+              hull_lost: 2,
+              rigging_lost: 0,
+              crew_lost: 2,
+              guns_lost: 0,
+              target_state_after: { hull: 7, rigging: 10, crew: 7 },
+            },
+          }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(within(fireEntry).getByText("Aimed at hull")).toBeInTheDocument();
+    expect(within(fireEntry).getByText("Hull -2")).toBeInTheDocument();
+    expect(within(fireEntry).getByText("Crew -2")).toBeInTheDocument();
+    expect(within(fireEntry).getByText("Target after: Hull 7, Rigging 10, Crew 7")).toBeInTheDocument();
+    expect(within(fireEntry).queryByText(/Hits:/)).toBeNull();
+    expect(within(fireEntry).queryByText(/Rigging -/)).toBeNull();
+  });
+
+  it("shows what a rigging broadside took off the target", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({
+            phase: "combat",
+            event_type: "broadside_fire",
+            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at rigging): Rigging -3",
+            metadata: {
+              aim: "rigging",
+              hits: 3,
+              crew_casualties: 0,
+              gun_damage: 0,
+              hull_lost: 0,
+              rigging_lost: 3,
+              crew_lost: 0,
+              guns_lost: 0,
+            },
+          }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(within(fireEntry).getByText("Aimed at rigging")).toBeInTheDocument();
+    expect(within(fireEntry).getByText("Rigging -3")).toBeInTheDocument();
+    expect(within(fireEntry).queryByText(/Hull -/)).toBeNull();
+  });
+
+  it("says no damage when a broadside took nothing off the target", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({
+            phase: "combat",
+            event_type: "broadside_fire",
+            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage",
+            metadata: { aim: "hull", hull_lost: 0, rigging_lost: 0, crew_lost: 0, guns_lost: 0 },
+          }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(within(fireEntry).getByText("No damage")).toBeInTheDocument();
+  });
+
   it("shows only the summary when broadside metadata is missing", async () => {
     mockedApi.getGame.mockResolvedValue(
       makeGame({

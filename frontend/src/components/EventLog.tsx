@@ -308,17 +308,33 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
   );
 });
 
-// Hits, casualties and the target's state after a broadside, from the event's
-// metadata. Each field shows only when the metadata has it.
+const BROADSIDE_LOSSES = [
+  ["Hull", "hull_lost"],
+  ["Rigging", "rigging_lost"],
+  ["Crew", "crew_lost"],
+  ["Guns", "guns_lost"],
+] as const;
+
+// The aim, what the target lost and the target's state after a broadside, from
+// the event's metadata. Events without the loss keys (older games) show the raw
+// hits and casualties instead. Each field shows only when the metadata has it.
 function BroadsideDetails({ metadata }: { metadata?: Record<string, unknown> }) {
   if (!metadata) return null;
 
   const details: string[] = [];
-  if (typeof metadata.hits === "number") details.push(`Hits: ${metadata.hits}`);
-  if (typeof metadata.crew_casualties === "number") {
-    details.push(`Crew casualties: ${metadata.crew_casualties}`);
+  if (BROADSIDE_LOSSES.every(([, key]) => typeof metadata[key] === "number")) {
+    if (typeof metadata.aim === "string") details.push(`Aimed at ${metadata.aim}`);
+    const losses = BROADSIDE_LOSSES.filter(([, key]) => metadata[key] !== 0).map(
+      ([name, key]) => `${name} -${metadata[key]}`
+    );
+    details.push(...(losses.length > 0 ? losses : ["No damage"]));
+  } else {
+    if (typeof metadata.hits === "number") details.push(`Hits: ${metadata.hits}`);
+    if (typeof metadata.crew_casualties === "number") {
+      details.push(`Crew casualties: ${metadata.crew_casualties}`);
+    }
+    if (typeof metadata.gun_damage === "number") details.push(`Gun damage: ${metadata.gun_damage}`);
   }
-  if (typeof metadata.gun_damage === "number") details.push(`Gun damage: ${metadata.gun_damage}`);
 
   const after = metadata.target_state_after as
     | { hull?: number; rigging?: number; crew?: number; struck?: boolean }
