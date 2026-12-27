@@ -386,6 +386,22 @@ describe("GamePage event log", () => {
     expect(container.querySelectorAll('animate[attributeName="stroke-width"]')).toHaveLength(0);
   }
 
+  // Selects HMS Swift's port broadside and target, starts a starboard arc request, and has P1
+  // finish firing before that request answers
+  async function selectThenFinishWithArcInFlight(
+    user: ReturnType<typeof userEvent.setup>,
+    late: { resolve: (() => void) | null }
+  ) {
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
+    expect(late.resolve).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
+    await act(async () => late.resolve?.());
+  }
+
   it("clears the selected broadside, target and arc when that side finishes first", async () => {
     const user = userEvent.setup();
     const before = makeGame({ phase: "combat" });
@@ -397,15 +413,7 @@ describe("GamePage event log", () => {
     });
     const { container } = renderGamePage();
 
-    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
-    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
-    // Another arc request is still in flight when the side finishes
-    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
-    expect(late.resolve).not.toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
-    await act(async () => late.resolve?.());
+    await selectThenFinishWithArcInFlight(user, late);
 
     const panel = shipPanel();
     expect(await within(panel).findByText("P1 is done firing")).toBeInTheDocument();
@@ -428,14 +436,7 @@ describe("GamePage event log", () => {
     });
     const { container } = renderGamePage();
 
-    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
-    await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
-    await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
-    expect(late.resolve).not.toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
-    await act(async () => late.resolve?.());
+    await selectThenFinishWithArcInFlight(user, late);
 
     await waitFor(() => expect(within(shipPanel()).queryByRole("radio")).toBeNull());
     expect(screen.queryByRole("button", { name: /done firing/i })).toBeNull();
