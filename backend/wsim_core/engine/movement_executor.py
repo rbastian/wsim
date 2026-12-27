@@ -189,7 +189,7 @@ def execute_ship_turn(
     )
     if new_stern is None:
         raise MovementExecutionError(
-            f"Ship {ship.id} turn would go out of bounds: "
+            f"Ship {ship.name} turn would go out of bounds: "
             f"turning to {new_facing.value} at ({ship.bow_hex.col}, {ship.bow_hex.row}) "
             f"puts the stern off the map, map size ({map_width}, {map_height})"
         )
@@ -264,7 +264,7 @@ def _take_step(
 ) -> Ship:
     """Take one unit step, checking the movement allowance and the map edges."""
     if step != MovementActionType.MOVE_FORWARD:
-        return execute_ship_turn(ship, step)
+        return execute_ship_turn(ship, step, map_width, map_height)
     if hexes_moved + 1 > ship.battle_sail_speed:
         raise MovementExecutionError(
             f"Ship {ship.name} movement exceeds battle sail speed: "

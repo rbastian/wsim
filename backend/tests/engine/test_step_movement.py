@@ -8,6 +8,7 @@ import pytest
 from wsim_core.engine import (
     MovementExecutionError,
     SeededRNG,
+    calculate_stern_from_bow,
     detect_collisions,
     detect_hex_occupancy,
     execute_ship_forward_movement,
@@ -28,15 +29,14 @@ MAP_W, MAP_H = 30, 20
 SCENARIOS_DIR = Path(__file__).resolve().parents[2] / "scenarios"
 
 
-def make_ship(
-    ship_id: str, bow: tuple[int, int], stern: tuple[int, int], facing: Facing, speed: int = 4
-) -> Ship:
+def make_ship(ship_id: str, bow: tuple[int, int], facing: Facing, speed: int = 4) -> Ship:
+    bow_hex = HexCoord(col=bow[0], row=bow[1])
     return Ship(
         id=ship_id,
         name=f"Name {ship_id}",
         side=Side.P1,
-        bow_hex=HexCoord(col=bow[0], row=bow[1]),
-        stern_hex=HexCoord(col=stern[0], row=stern[1]),
+        bow_hex=bow_hex,
+        stern_hex=calculate_stern_from_bow(bow_hex, facing),
         facing=facing,
         battle_sail_speed=speed,
         guns_L=10,
@@ -69,10 +69,11 @@ def assert_no_shared_hex(ships: dict[str, Ship]) -> None:
 
 
 def crossing_ships() -> list[Ship]:
-    # "a" sails north up column 10; "b" sails west along row 8. Both bows reach (10, 8) at step 2.
+    # "a" sails north up column 10; "b" sails north-east across it. Both bows reach (10, 8)
+    # at step 2.
     return [
-        make_ship("a", (10, 10), (10, 11), Facing.N),
-        make_ship("b", (12, 8), (13, 8), Facing.W),
+        make_ship("a", (10, 10), Facing.N),
+        make_ship("b", (8, 9), Facing.NE),
     ]
 
 
@@ -103,7 +104,7 @@ def test_crossing_paths_collide_at_crossing_step():
 
     # Neither ship moves after the collision.
     assert hexes(updated["a"]) == (HexCoord(col=10, row=8), HexCoord(col=10, row=9))
-    assert hexes(updated["b"]) == (HexCoord(col=11, row=8), HexCoord(col=12, row=8))
+    assert hexes(updated["b"]) == (HexCoord(col=9, row=8), HexCoord(col=8, row=9))
     assert result.executed_movements == {"a": "2", "b": "1"}
     assert result.total_actions_executed == 3
     assert_no_shared_hex(updated)
@@ -113,8 +114,8 @@ def test_crossing_paths_collide_at_crossing_step():
 
 
 def test_head_on_reverts_both_ships():
-    a = make_ship("a", (10, 10), (9, 10), Facing.E)
-    b = make_ship("b", (13, 10), (14, 10), Facing.W)
+    a = make_ship("a", (10, 10), Facing.S)
+    b = make_ship("b", (10, 13), Facing.N)
     rng = FixedRNG([1])
     updated, result = run([a, b], {"a": "3", "b": "3"}, rng)
 
@@ -125,13 +126,13 @@ def test_head_on_reverts_both_ships():
     assert record.ship_ids == ["a", "b"]
     assert record.staying_ship_ids == []
     assert record.reverted_ship_ids == ["a", "b"]
-    assert record.hexes == [HexCoord(col=11, row=10), HexCoord(col=12, row=10)]
+    assert record.hexes == [HexCoord(col=10, row=11), HexCoord(col=10, row=12)]
     assert record.rolls == {}
     assert rng.calls == 0
 
     # Back to their positions after step 1.
-    assert hexes(updated["a"]) == (HexCoord(col=11, row=10), HexCoord(col=10, row=10))
-    assert hexes(updated["b"]) == (HexCoord(col=12, row=10), HexCoord(col=13, row=10))
+    assert hexes(updated["a"]) == (HexCoord(col=10, row=11), HexCoord(col=10, row=10))
+    assert hexes(updated["b"]) == (HexCoord(col=10, row=12), HexCoord(col=10, row=13))
     assert result.executed_movements == {"a": "1", "b": "1"}
 
 
@@ -139,8 +140,8 @@ def test_head_on_reverts_both_ships():
 
 
 def test_ship_holding_hex_stays_and_mover_reverts():
-    still = make_ship("still", (10, 10), (10, 11), Facing.N)
-    mover = make_ship("mover", (12, 11), (13, 11), Facing.W)
+    still = make_ship("still", (10, 10), Facing.N)
+    mover = make_ship("mover", (10, 13), Facing.N)
     updated, result = run([still, mover], {"still": "0", "mover": "2"}, FixedRNG([1]))
 
     assert len(result.collisions) == 1
@@ -151,7 +152,7 @@ def test_ship_holding_hex_stays_and_mover_reverts():
     assert record.staying_ship_ids == ["still"]
     assert record.reverted_ship_ids == ["mover"]
     assert hexes(updated["still"]) == hexes(still)
-    assert hexes(updated["mover"]) == (HexCoord(col=11, row=11), HexCoord(col=12, row=11))
+    assert hexes(updated["mover"]) == (HexCoord(col=10, row=12), HexCoord(col=10, row=13))
     assert result.executed_movements == {"still": "0", "mover": "1"}
 
 
@@ -161,8 +162,8 @@ def test_ship_holding_hex_stays_and_mover_reverts():
 def test_bow_enters_over_turning_stern():
     # "turner" turns right: its stern swings from (10, 11) to (9, 10).
     # "bow" sails south: its bow enters (9, 10) at the same step.
-    turner = make_ship("turner", (10, 10), (10, 11), Facing.N)
-    bow = make_ship("bow", (9, 9), (9, 8), Facing.S)
+    turner = make_ship("turner", (10, 10), Facing.N)
+    bow = make_ship("bow", (9, 9), Facing.S)
     rng = FixedRNG([1])
     updated, result = run([turner, bow], {"turner": "R", "bow": "1"}, rng)
 
@@ -186,8 +187,8 @@ def test_bow_enters_over_turning_stern():
 def two_ships_into_empty_hex() -> list[Ship]:
     # Both bows enter (10, 8) at step 1.
     return [
-        make_ship("a", (10, 9), (10, 10), Facing.N),
-        make_ship("b", (11, 8), (12, 8), Facing.W),
+        make_ship("a", (10, 9), Facing.N),
+        make_ship("b", (9, 8), Facing.NE),
     ]
 
 
@@ -228,8 +229,8 @@ def test_die_roll_ties_up_to_cap_give_hex_to_first_ship_in_id_order():
 
 def test_turn_step_collides_when_stern_swings_into_occupied_hex():
     # Turning left from N swings the stern from (10, 11) to (11, 10), which "other" holds.
-    turner = make_ship("turner", (10, 10), (10, 11), Facing.N)
-    other = make_ship("other", (11, 10), (11, 11), Facing.N)
+    turner = make_ship("turner", (10, 10), Facing.N)
+    other = make_ship("other", (11, 10), Facing.N)
     updated, result = run([turner, other], {"turner": "L1", "other": "0"}, FixedRNG([1]))
 
     assert len(result.collisions) == 1
@@ -250,10 +251,11 @@ def test_turn_step_collides_when_stern_swings_into_occupied_hex():
 
 
 def test_revert_onto_hex_entered_this_step_is_a_new_collision():
-    # "b" sails east into "a"'s bow hex and reverts; "c", following "b", entered b's old stern hex.
-    a = make_ship("a", (12, 10), (12, 11), Facing.N)
-    b = make_ship("b", (11, 10), (10, 10), Facing.E)
-    c = make_ship("c", (9, 10), (8, 10), Facing.E)
+    # "b" sails north into "a"'s stern hex and reverts; "c", following "b", entered b's old
+    # stern hex.
+    a = make_ship("a", (10, 8), Facing.N)
+    b = make_ship("b", (10, 10), Facing.N)
+    c = make_ship("c", (10, 12), Facing.N)
     updated, result = run([a, b, c], {"a": "0", "b": "2", "c": "2"}, FixedRNG([1]))
 
     assert len(result.collisions) == 2
@@ -262,7 +264,7 @@ def test_revert_onto_hex_entered_this_step_is_a_new_collision():
     assert first.staying_ship_ids == ["a"]
     assert first.reverted_ship_ids == ["b"]
     assert (second.step, second.ship_ids, second.rule) == (1, ["b", "c"], "held")
-    assert second.hexes == [HexCoord(col=10, row=10)]
+    assert second.hexes == [HexCoord(col=10, row=11)]
     assert second.staying_ship_ids == ["b"]
     assert second.reverted_ship_ids == ["c"]
 
@@ -276,16 +278,16 @@ def test_revert_onto_hex_entered_this_step_is_a_new_collision():
 
 
 def test_ships_sharing_a_hex_before_step_1_raise():
-    a = make_ship("a", (10, 10), (10, 11), Facing.N)
-    b = make_ship("b", (10, 11), (10, 12), Facing.N)
+    a = make_ship("a", (10, 10), Facing.N)
+    b = make_ship("b", (10, 11), Facing.N)
     with pytest.raises(MovementExecutionError, match="Name a.*Name b"):
         run([a, b], {"a": "1", "b": "1"})
 
 
 def test_step_cancelled_by_collision_is_not_checked_against_map_edge():
     # "a" would sail off the top edge at step 3, but a collision at step 1 ends its move.
-    a = make_ship("a", (10, 1), (10, 2), Facing.N)
-    b = make_ship("b", (11, 0), (12, 0), Facing.W)
+    a = make_ship("a", (10, 1), Facing.N)
+    b = make_ship("b", (9, 0), Facing.NE)
     updated, result = run([a, b], {"a": "3", "b": "1"}, FixedRNG([6, 1]))
 
     assert result.collisions[0].step == 1
@@ -293,17 +295,17 @@ def test_step_cancelled_by_collision_is_not_checked_against_map_edge():
 
 
 def test_out_of_bounds_error_names_the_ship():
-    a = make_ship("a", (10, 1), (10, 2), Facing.N)
+    a = make_ship("a", (10, 1), Facing.N)
     with pytest.raises(MovementExecutionError, match="Name a.*out of bounds"):
         run([a], {"a": "3"})
 
 
 def test_executed_movement_keeps_steps_taken_in_notation():
     # "mover" (L1R1) is stopped after its second step: it kept "L1".
-    mover = make_ship("mover", (10, 10), (10, 11), Facing.N)
+    mover = make_ship("mover", (10, 10), Facing.N)
     # After L1 the mover's bow is at (9, 9) facing NW; turning R swings its stern to (9, 10),
     # which "blocker" holds.
-    blocker = make_ship("blocker", (9, 10), (9, 11), Facing.N)
+    blocker = make_ship("blocker", (9, 10), Facing.N)
     updated, result = run([mover, blocker], {"mover": "L1R1", "blocker": "0"}, FixedRNG([1]))
 
     assert result.collisions[0].step == 3
@@ -314,9 +316,9 @@ def test_executed_movement_keeps_steps_taken_in_notation():
 
 def test_three_ships_entering_one_hex_roll_among_all():
     # Three bows enter (10, 8) at step 1.
-    a = make_ship("a", (10, 9), (10, 10), Facing.N)
-    b = make_ship("b", (11, 8), (12, 8), Facing.W)
-    c = make_ship("c", (9, 8), (8, 8), Facing.E)
+    a = make_ship("a", (10, 9), Facing.N)
+    b = make_ship("b", (9, 8), Facing.NE)
+    c = make_ship("c", (11, 8), Facing.NW)
     updated, result = run([a, b, c], {"a": "1", "b": "1", "c": "1"}, FixedRNG([2, 5, 3]))
 
     pairs = [r.ship_ids for r in result.collisions]

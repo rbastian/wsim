@@ -347,7 +347,7 @@ def test_execute_simultaneous_movement_single_ship_forward():
 
     assert updated_ships["ship1"].bow_hex == HexCoord(col=10, row=8)
     assert result.ships_moved["ship1"] is True
-    assert result.total_actions_executed == 1
+    assert result.total_actions_executed == 2  # one step per hex
 
 
 def test_execute_simultaneous_movement_single_ship_turn_and_move():
@@ -565,8 +565,8 @@ def test_execute_simultaneous_movement_complex_sequence():
 
     # Should complete all actions
     assert result.ships_moved["ship1"] is True
-    # Total forward movement should be 1 + 2 = 3
-    assert result.total_actions_executed == 4  # L, 1, R, 2
+    # Steps taken: L, 1 hex, R, 1 hex, 1 hex
+    assert result.total_actions_executed == 5
 
 
 def test_execute_simultaneous_movement_preserves_ship_attributes():

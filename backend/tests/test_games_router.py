@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 from wsim_api.main import app
 from wsim_api.store import get_game_store
+from wsim_core.engine.collision import CollisionRecord
+from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, GamePhase
 from wsim_core.models.hex import HexCoord
 
@@ -1729,3 +1731,75 @@ class TestStruckShipOrders:
         assert response.json()["both_ready"] is True
         response = client.post(f"/games/{game_id}/turns/2/resolve/movement")
         assert response.status_code == 200
+
+
+def place_ship(game_id: str, ship_id: str, bow: tuple[int, int], facing: Facing) -> None:
+    """Move a ship in the stored game to a new bow hex and facing."""
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    bow_hex = HexCoord(col=bow[0], row=bow[1])
+    game.ships[ship_id] = game.ships[ship_id].model_copy(
+        update={
+            "bow_hex": bow_hex,
+            "stern_hex": calculate_stern_from_bow(bow_hex, facing),
+            "facing": facing,
+        }
+    )
+    store.update_game(game)
+
+
+class TestStepMovementCollisions:
+    """Movement resolves collisions at the step where they happen."""
+
+    def resolve_head_on(self) -> dict:
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+        # Bows 3 hexes apart on one column, sailing at each other.
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.S)
+        place_ship(game_id, "p2_frigate_1", (10, 13), Facing.N)
+        for side, ship_id in (("P1", "p1_frigate_1"), ("P2", "p2_frigate_1")):
+            response = client.post(
+                f"/games/{game_id}/turns/1/orders",
+                json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": "3"}]},
+            )
+            assert response.status_code == 200
+        response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
+        assert response.status_code == 200
+        return response.json()
+
+    def test_head_on_logs_one_held_collision_and_one_fouling_check(self) -> None:
+        data = self.resolve_head_on()
+        events = data["events"]
+
+        collisions = [e for e in events if e["event_type"] == "collision"]
+        assert len(collisions) == 1
+        assert collisions[0]["metadata"]["rule"] == "held"
+        assert collisions[0]["metadata"]["reverted_ship_ids"] == ["p1_frigate_1", "p2_frigate_1"]
+        assert len([e for e in events if e["event_type"] == "fouling_check"]) == 1
+
+        ships = data["state"]["ships"]
+        assert ships["p1_frigate_1"]["bow_hex"] == {"col": 10, "row": 11}
+        assert ships["p2_frigate_1"]["bow_hex"] == {"col": 10, "row": 12}
+
+    def test_collision_and_movement_events_carry_the_record_and_executed_movement(self) -> None:
+        data = self.resolve_head_on()
+        events = data["events"]
+        ships = data["state"]["ships"]
+
+        collision = next(e for e in events if e["event_type"] == "collision")
+        assert set(collision["metadata"]) == set(CollisionRecord.model_fields)
+        assert collision["metadata"]["step"] == 2
+        assert collision["metadata"]["ship_ids"] == ["p1_frigate_1", "p2_frigate_1"]
+        assert collision["metadata"]["hexes"] == [{"col": 10, "row": 11}, {"col": 10, "row": 12}]
+        assert collision["metadata"]["rolls"] == {}
+        for ship in ships.values():
+            assert ship["name"] in collision["summary"]
+        assert "step 2" in collision["summary"]
+        assert "(10, 11)" in collision["summary"]
+
+        movements = [e for e in events if e["event_type"] == "movement"]
+        assert len(movements) == 2
+        for event in movements:
+            assert event["metadata"]["movement_string"] == "3"
+            assert event["metadata"]["executed_movement"] == "1"
