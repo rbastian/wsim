@@ -548,7 +548,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
                 event_type="movement",
                 summary=(
                     f"Ship {ship.name} executed movement: "
-                    f"{parsed_movements[ship_id].original_notation}"
+                    f"{movement_result.executed_movements[ship_id]}"
                 ),
                 metadata={
                     "ship_id": ship_id,

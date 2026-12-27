@@ -212,16 +212,26 @@ def test_die_roll_tie_rerolls():
     assert record.reverted_ship_ids == ["b"]
 
 
-def test_die_roll_ties_up_to_cap_give_hex_to_first_ship_in_id_order():
-    # Every roll ties: the first roll plus 10 rerolls, then "a" (first by id) stays.
-    rng = FixedRNG([3])
+def test_die_roll_ten_ties_give_hex_to_first_ship_in_id_order():
+    # Ten tied rolls in a row: "a" (first by id) stays, and no eleventh roll is made.
+    rng = FixedRNG([3, 3] * 10 + [1, 6])
     updated, result = run(two_ships_into_empty_hex(), {"b": "1", "a": "1"}, rng)
 
     record = result.collisions[0]
-    assert record.rolls == {"a": [3] * 11, "b": [3] * 11}
-    assert rng.calls == 22
+    assert record.rolls == {"a": [3] * 10, "b": [3] * 10}
+    assert rng.calls == 20
     assert record.staying_ship_ids == ["a"]
     assert record.reverted_ship_ids == ["b"]
+
+
+def test_die_roll_nine_ties_then_a_tenth_roll_decides():
+    rng = FixedRNG([3, 3] * 9 + [1, 6])
+    updated, result = run(two_ships_into_empty_hex(), {"b": "1", "a": "1"}, rng)
+
+    record = result.collisions[0]
+    assert record.rolls == {"a": [3] * 9 + [1], "b": [3] * 9 + [6]}
+    assert record.staying_ship_ids == ["b"]
+    assert updated["b"].bow_hex == HexCoord(col=10, row=8)
 
 
 # AC6: a turn is a step
@@ -332,6 +342,32 @@ def test_three_ships_entering_one_hex_roll_among_all():
 
 
 # AC8: property over seeds
+
+
+def test_pair_sharing_two_hexes_next_to_a_crowded_hex_gets_one_record():
+    # a and b sail bow to bow and swap hexes, a head-on over (10, 10) and (10, 11);
+    # c's bow also enters (10, 10), which a held.
+    ships = [
+        make_ship("a", (10, 10), Facing.S),
+        make_ship("b", (10, 11), Facing.N),
+        make_ship("c", (9, 10), Facing.NE),
+    ]
+    rng = FixedRNG([1])
+    updated, result = run(ships, {"a": "1", "b": "1", "c": "1"}, rng)
+
+    assert [r.ship_ids for r in result.collisions] == [["a", "b"], ["a", "c"], ["b", "c"]]
+    ab, ac, bc = result.collisions
+    assert ab.hexes == [HexCoord(col=10, row=10), HexCoord(col=10, row=11)]
+    assert ab.rule == "held"
+    assert ab.reverted_ship_ids == ["a", "b"]
+    assert ac.hexes == bc.hexes == [HexCoord(col=10, row=10)]
+    assert ac.rule == bc.rule == "held"
+    assert ac.reverted_ship_ids == ["a", "c"]
+    assert bc.reverted_ship_ids == ["b", "c"]
+    assert rng.calls == 0
+    for ship in ships:
+        assert hexes(updated[ship.id]) == hexes(ship)
+    assert result.executed_movements == {"a": "0", "b": "0", "c": "0"}
 
 
 def random_order(rnd: random.Random, speed: int) -> str:

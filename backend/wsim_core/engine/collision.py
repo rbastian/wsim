@@ -17,8 +17,8 @@ from .rng import RNG
 
 CollisionRule = Literal["held", "bow_over_turning_stern", "die_roll"]
 
-# Tied high rollers reroll at most this many times; then the first tied ship by id stays.
-MAX_TIE_REROLLS = 10
+# After this many tied rolls in a row, the first tied ship by id stays.
+MAX_TIES = 10
 
 
 class CollisionRecord(BaseModel):
@@ -105,15 +105,15 @@ def _hex_key(hex_coord: HexCoord) -> tuple[int, int]:
 def roll_off(ship_ids: list[str], rng: RNG) -> tuple[str, dict[str, list[int]]]:
     """Each ship rolls 1d6 and the highest stays; tied high rollers reroll.
 
-    Ships roll in id order. After MAX_TIE_REROLLS rerolls that still tie, the first
-    tied ship in id order stays.
+    Ships roll in id order. After MAX_TIES tied rolls in a row, the first tied
+    ship in id order stays.
 
     Returns:
         The staying ship id and every roll of every ship.
     """
     contenders = sorted(ship_ids)
     rolls: dict[str, list[int]] = {ship_id: [] for ship_id in contenders}
-    for _ in range(MAX_TIE_REROLLS + 1):
+    for _ in range(MAX_TIES):
         for ship_id in contenders:
             rolls[ship_id].append(rng.roll_d6())
         high = max(rolls[ship_id][-1] for ship_id in contenders)
@@ -126,39 +126,29 @@ def roll_off(ship_ids: list[str], rng: RNG) -> tuple[str, dict[str, list[int]]]:
 Outcome = tuple[CollisionRule, list[str], dict[str, list[int]]]
 
 
-def _resolve_entry(
-    hex_coord: HexCoord, group: list[str], ships: dict[str, Ship], turning: set[str], rng: RNG
+def _decide_hex(
+    hex_coord: HexCoord,
+    group: list[str],
+    before: dict[str, Ship],
+    ships: dict[str, Ship],
+    turning: set[str],
+    rng: RNG,
 ) -> Outcome:
-    """Decide a hex that no ship of the group held before the step (rules 2 and 3)."""
+    """Decide which ship of the group keeps one contested hex.
+
+    Rule 1: the ship that held the hex before the step keeps it. Else rule 2: a
+    single bow beats sterns that entered the hex in a turn. Else rule 3: die roll.
+    No two ships share a hex before a step, so at most one ship held it.
+    """
+    holders = [s for s in group if hex_coord in get_ship_hexes(before[s])]
+    if holders:
+        return "held", holders, {}
     bows = [s for s in group if ships[s].bow_hex == hex_coord]
     turning_sterns = [s for s in group if s in turning and ships[s].stern_hex == hex_coord]
     if len(bows) == 1 and len(turning_sterns) == len(group) - 1:
         return "bow_over_turning_stern", bows, {}
     winner, rolls = roll_off(group, rng)
     return "die_roll", [winner], rolls
-
-
-def _resolve_group(
-    group: list[str],
-    contested: list[HexCoord],
-    before: dict[str, Ship],
-    ships: dict[str, Ship],
-    turning: set[str],
-    rng: RNG,
-) -> Outcome:
-    """Decide a collision: rule 1 (held), else rules 2 and 3.
-
-    The group is a pair of ships with the hexes they share, or every ship in one
-    hex that three or more ships share.
-    """
-    holders = [s for s in group if get_ship_hexes(before[s]) & set(contested)]
-    if len(holders) == 1:
-        return "held", holders, {}
-    if len(holders) == 2 == len(group):
-        return "held", [], {}  # head-on: each held one of the contested hexes
-    # Each step brings a ship into one new hex, so ships that held none of their
-    # shared hexes all entered the same single hex.
-    return _resolve_entry(contested[0], group, ships, turning, rng)
 
 
 def _overlapping_pairs(ships: dict[str, Ship]) -> list[tuple[str, str]]:
@@ -204,37 +194,49 @@ def resolve_step_collisions(
     records: list[CollisionRecord] = []
 
     while pairs := _overlapping_pairs(ships):
-        for a, b in pairs:
-            contested = sorted(get_ship_hexes(ships[a]) & get_ship_hexes(ships[b]), key=_hex_key)
-            if not contested:
-                continue  # an earlier revert in this pass separated them
+        occupancy = detect_hex_occupancy(ships)
+        shared = {
+            (a, b): sorted(get_ship_hexes(ships[a]) & get_ship_hexes(ships[b]), key=_hex_key)
+            for a, b in pairs
+        }
 
-            occupancy = detect_hex_occupancy(ships)
-            crowded = next((h for h in contested if len(occupancy[h]) > 2), None)
-            if crowded is None:
-                group = [a, b]
-            else:
-                group, contested = sorted(occupancy[crowded]), [crowded]
-            rule, staying, rolls = _resolve_group(group, contested, before, ships, turning, rng)
-            pair_hexes = {
-                (x, y): sorted(get_ship_hexes(ships[x]) & get_ship_hexes(ships[y]), key=_hex_key)
-                for x, y in combinations(group, 2)
-            }
-
-            for (x, y), shared in pair_hexes.items():
-                records.append(
-                    CollisionRecord(
-                        step=step,
-                        hexes=shared,
-                        ship_ids=[x, y],
-                        staying_ship_ids=[s for s in (x, y) if s in staying],
-                        reverted_ship_ids=[s for s in (x, y) if s not in staying],
-                        rule=rule,
-                        rolls={s: rolls[s] for s in (x, y) if s in rolls},
+        # Decide each contested hex once, among every ship in it: pairs in id
+        # order, each pair's hexes in (col, row) order.
+        decisions: dict[HexCoord, Outcome] = {}
+        for pair in pairs:
+            for hex_coord in shared[pair]:
+                if hex_coord not in decisions:
+                    group = sorted(occupancy[hex_coord])
+                    decisions[hex_coord] = _decide_hex(
+                        hex_coord, group, before, ships, turning, rng
                     )
+
+        # A ship that loses any contested hex reverts; in a head-on each ship
+        # loses the hex the other held, so both revert.
+        reverting = {
+            ship_id
+            for hex_coord, (_, staying, _) in decisions.items()
+            for ship_id in occupancy[hex_coord]
+            if ship_id not in staying
+        }
+
+        # One record per pair, covering every hex the pair shares.
+        for (a, b), hexes in shared.items():
+            outcomes = [decisions[h] for h in hexes]
+            rule = "held" if any(o[0] == "held" for o in outcomes) else outcomes[0][0]
+            rolls = {s: r for o in outcomes for s, r in o[2].items() if s in (a, b)}
+            records.append(
+                CollisionRecord(
+                    step=step,
+                    hexes=hexes,
+                    ship_ids=[a, b],
+                    staying_ship_ids=[s for s in (a, b) if s not in reverting],
+                    reverted_ship_ids=[s for s in (a, b) if s in reverting],
+                    rule=rule,
+                    rolls=rolls,
                 )
-            for ship_id in group:
-                if ship_id not in staying:
-                    ships[ship_id] = before[ship_id]
+            )
+        for ship_id in reverting:
+            ships[ship_id] = before[ship_id]
 
     return ships, records

@@ -1803,3 +1803,4 @@ class TestStepMovementCollisions:
         for event in movements:
             assert event["metadata"]["movement_string"] == "3"
             assert event["metadata"]["executed_movement"] == "1"
+            assert event["summary"].endswith("executed movement: 1")
