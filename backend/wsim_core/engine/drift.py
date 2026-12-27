@@ -10,6 +10,7 @@ from ..models.common import Facing, GamePhase, WindDirection
 from ..models.events import EventLogEntry
 from ..models.hex import HexCoord
 from ..models.ship import Ship
+from .collision import get_ship_hexes
 from .movement_executor import (
     get_adjacent_hex_on_map,
     opposite_facing,
@@ -80,7 +81,10 @@ def apply_drift(
 
     Ships with turns_without_bow_advance >= 2 drift 1 hex downwind.
     The bow moves 1 hex downwind and the stern stays directly behind it,
-    so the ship keeps its facing.
+    so the ship keeps its facing. A ship does not drift when its drift would
+    leave the map, or would put its bow or stern into a hex another ship holds
+    after movement or a hex another drifting ship enters; its counter is then
+    kept, so it tries again next turn.
 
     Args:
         ships: Dictionary of all ships by ship_id
@@ -99,8 +103,11 @@ def apply_drift(
     drifted_ships = {}
     events = []
 
+    # Work out where every drifting ship would go before moving any of them:
+    # a drift that would enter a hex another ship holds after movement, or a
+    # hex another drifting ship enters, is blocked.
+    targets: dict[str, tuple[HexCoord, HexCoord] | None] = {}
     for ship_id, ship in ships.items():
-        # Check if ship needs to drift
         if ship.turns_without_bow_advance >= 2:
             # Move the bow 1 hex downwind, then put the stern behind it on the
             # ship's axis. Offsetting the stern separately breaks the axis when
@@ -114,64 +121,100 @@ def apply_drift(
                 if new_bow is not None
                 else None
             )
-
-            if new_bow is None or new_stern is None:
-                # Skip drift if it would go out of bounds
-                updated_ships[ship_id] = ship
-                events.append(
-                    EventLogEntry(
-                        turn_number=turn_number,
-                        phase=GamePhase.MOVEMENT,
-                        event_type="drift_blocked",
-                        summary=(
-                            f"Ship {ship.name} ({ship_id}) cannot drift - would go out of bounds"
-                        ),
-                        metadata={
-                            "ship_id": ship_id,
-                            "ship_name": ship.name,
-                            "wind_direction": wind_direction.value,
-                            "reason": "out_of_bounds",
-                        },
-                    )
-                )
-                continue
-
-            # Apply drift
-            updated_ships[ship_id] = ship.model_copy(
-                update={
-                    "bow_hex": new_bow,
-                    "stern_hex": new_stern,
-                    "turns_without_bow_advance": 0,  # Reset counter after drift
-                }
+            targets[ship_id] = (
+                (new_bow, new_stern) if new_bow is not None and new_stern is not None else None
             )
-            drifted_ships[ship_id] = (new_bow, new_stern)
 
-            # Create drift event
+    for ship_id, ship in ships.items():
+        if ship_id not in targets:
+            # No drift needed
+            updated_ships[ship_id] = ship
+            continue
+
+        target = targets[ship_id]
+        if target is None:
+            # Skip drift if it would go out of bounds
+            updated_ships[ship_id] = ship
             events.append(
                 EventLogEntry(
                     turn_number=turn_number,
                     phase=GamePhase.MOVEMENT,
-                    event_type="drift",
+                    event_type="drift_blocked",
+                    summary=(f"Ship {ship.name} ({ship_id}) cannot drift - would go out of bounds"),
+                    metadata={
+                        "ship_id": ship_id,
+                        "ship_name": ship.name,
+                        "wind_direction": wind_direction.value,
+                        "reason": "out_of_bounds",
+                    },
+                )
+            )
+            continue
+
+        new_bow, new_stern = target
+        blocking_ship_ids = sorted(
+            other_id
+            for other_id, other in ships.items()
+            if other_id != ship_id
+            and set(target) & (get_ship_hexes(other) | set(targets.get(other_id) or ()))
+        )
+        if blocking_ship_ids:
+            # The counter is not reset, so the ship tries again next turn.
+            updated_ships[ship_id] = ship
+            blocking_names = ", ".join(ships[other_id].name for other_id in blocking_ship_ids)
+            events.append(
+                EventLogEntry(
+                    turn_number=turn_number,
+                    phase=GamePhase.MOVEMENT,
+                    event_type="drift_blocked",
                     summary=(
-                        f"Ship {ship.name} ({ship_id}) drifted 1 hex {downwind.value} "
-                        f"(no bow advance for {ship.turns_without_bow_advance} turns)"
+                        f"Ship {ship.name} ({ship_id}) cannot drift - "
+                        f"would run into {blocking_names}"
                     ),
                     metadata={
                         "ship_id": ship_id,
                         "ship_name": ship.name,
-                        "old_bow": {"col": ship.bow_hex.col, "row": ship.bow_hex.row},
-                        "new_bow": {"col": new_bow.col, "row": new_bow.row},
-                        "old_stern": {"col": ship.stern_hex.col, "row": ship.stern_hex.row},
-                        "new_stern": {"col": new_stern.col, "row": new_stern.row},
                         "wind_direction": wind_direction.value,
-                        "drift_direction": downwind.value,
-                        "turns_without_advance": ship.turns_without_bow_advance,
+                        "reason": "occupied",
+                        "blocking_ship_ids": blocking_ship_ids,
                     },
                 )
             )
-        else:
-            # No drift needed
-            updated_ships[ship_id] = ship
+            continue
+
+        # Apply drift
+        updated_ships[ship_id] = ship.model_copy(
+            update={
+                "bow_hex": new_bow,
+                "stern_hex": new_stern,
+                "turns_without_bow_advance": 0,  # Reset counter after drift
+            }
+        )
+        drifted_ships[ship_id] = (new_bow, new_stern)
+
+        # Create drift event
+        events.append(
+            EventLogEntry(
+                turn_number=turn_number,
+                phase=GamePhase.MOVEMENT,
+                event_type="drift",
+                summary=(
+                    f"Ship {ship.name} ({ship_id}) drifted 1 hex {downwind.value} "
+                    f"(no bow advance for {ship.turns_without_bow_advance} turns)"
+                ),
+                metadata={
+                    "ship_id": ship_id,
+                    "ship_name": ship.name,
+                    "old_bow": {"col": ship.bow_hex.col, "row": ship.bow_hex.row},
+                    "new_bow": {"col": new_bow.col, "row": new_bow.row},
+                    "old_stern": {"col": ship.stern_hex.col, "row": ship.stern_hex.row},
+                    "new_stern": {"col": new_stern.col, "row": new_stern.row},
+                    "wind_direction": wind_direction.value,
+                    "drift_direction": downwind.value,
+                    "turns_without_advance": ship.turns_without_bow_advance,
+                },
+            )
+        )
 
     result = DriftResult(drifted_ships=drifted_ships, events=events)
     return updated_ships, result

@@ -6,6 +6,7 @@ from wsim_core.engine.drift import (
     get_downwind_direction,
     update_drift_tracking,
 )
+from wsim_core.engine.movement_executor import calculate_stern_from_bow, get_adjacent_hex
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
@@ -345,3 +346,104 @@ def test_check_and_apply_drift_preserves_other_ship_attributes():
     assert updated_ships["ship1"].hull == original_hull
     assert updated_ships["ship1"].crew == original_crew
     assert updated_ships["ship1"].facing == original_facing
+
+
+# Drift into another ship (wsim-pgv.1)
+
+
+def ship_at(ship_id: str, bow: HexCoord, facing: Facing, turns: int = 0) -> Ship:
+    """Create a ship with its stern placed behind the bow on the ship's axis."""
+    ship = create_test_ship(ship_id=ship_id, name=f"HMS {ship_id}", turns_without_bow_advance=turns)
+    return ship.model_copy(
+        update={
+            "bow_hex": bow,
+            "stern_hex": calculate_stern_from_bow(bow, facing),
+            "facing": facing,
+        }
+    )
+
+
+def test_apply_drift_blocked_by_ship_in_downwind_hex():
+    """A ship whose drift would enter another ship's hex stays and keeps its counter."""
+    drifter = ship_at("drifter", HexCoord(col=10, row=10), Facing.N, turns=2)
+    # Wind from SW blows NE: the drifter's bow would enter the blocker's bow hex.
+    blocker_bow = get_adjacent_hex(drifter.bow_hex, Facing.NE)
+    blocker = ship_at("blocker", blocker_bow, Facing.N)
+    ships = {"drifter": drifter, "blocker": blocker}
+
+    updated_ships, result = apply_drift(ships, WindDirection.SW, 25, 20, 3)
+
+    assert updated_ships["drifter"] == drifter
+    assert updated_ships["blocker"] == blocker
+    assert result.drifted_ships == {}
+    assert len(result.events) == 1
+    event = result.events[0]
+    assert event.event_type == "drift_blocked"
+    assert event.metadata["reason"] == "occupied"
+    assert event.metadata["ship_id"] == "drifter"
+    assert event.metadata["blocking_ship_ids"] == ["blocker"]
+    assert "HMS drifter" in event.summary
+    assert "HMS blocker" in event.summary
+
+
+def test_apply_drift_blocked_ship_tries_again_next_turn():
+    """The counter is not reset, so the ship drifts once the hex is clear."""
+    drifter = ship_at("drifter", HexCoord(col=10, row=10), Facing.N, turns=2)
+    blocker = ship_at("blocker", get_adjacent_hex(drifter.bow_hex, Facing.NE), Facing.N)
+
+    ships, _ = check_and_apply_drift(
+        {"drifter": drifter, "blocker": blocker},
+        {"drifter": False, "blocker": False},
+        WindDirection.SW,
+        25,
+        20,
+        3,
+    )
+    assert ships["drifter"].bow_hex == drifter.bow_hex
+    assert ships["drifter"].turns_without_bow_advance == 3
+
+    # The blocker sails away; the drifter drifts on the next turn.
+    ships["blocker"] = ship_at("blocker", HexCoord(col=20, row=5), Facing.N)
+    ships, result = check_and_apply_drift(ships, {"blocker": True}, WindDirection.SW, 25, 20, 4)
+    assert "drifter" in result.drifted_ships
+    assert ships["drifter"].bow_hex == get_adjacent_hex(drifter.bow_hex, Facing.NE)
+    assert ships["drifter"].turns_without_bow_advance == 0
+
+
+def test_apply_drift_blocked_by_hex_a_drifting_ship_leaves():
+    """A hex another ship holds after movement blocks drift, even if that ship drifts out."""
+    trailer = ship_at("trailer", HexCoord(col=10, row=10), Facing.N, turns=2)
+    leader = ship_at("leader", get_adjacent_hex(trailer.bow_hex, Facing.NE), Facing.N, turns=2)
+    ships = {"leader": leader, "trailer": trailer}
+
+    updated_ships, result = apply_drift(ships, WindDirection.SW, 25, 20, 3)
+
+    assert set(result.drifted_ships) == {"leader"}
+    assert updated_ships["trailer"] == trailer
+    blocked = next(e for e in result.events if e.event_type == "drift_blocked")
+    assert blocked.metadata["ship_id"] == "trailer"
+    assert blocked.metadata["reason"] == "occupied"
+
+
+def test_apply_drift_blocked_when_two_drifting_ships_enter_one_hex():
+    """Two drifting ships whose drift enters the same hex both stay."""
+    # Drift moves every ship by the same vector, so two ships on their own axes
+    # cannot enter one hex. A ship with its stern off its axis can, and shows
+    # that the check covers hexes that other drifting ships enter.
+    a = ship_at("a", HexCoord(col=10, row=10), Facing.N, turns=2)
+    b = ship_at("b", HexCoord(col=10, row=12), Facing.S, turns=2).model_copy(
+        update={"stern_hex": HexCoord(col=20, row=15)}
+    )
+    a_new_bow = get_adjacent_hex(a.bow_hex, Facing.NE)
+    b_new_bow = get_adjacent_hex(b.bow_hex, Facing.NE)
+    shared = {a_new_bow, calculate_stern_from_bow(a_new_bow, Facing.N)} & {
+        b_new_bow,
+        calculate_stern_from_bow(b_new_bow, Facing.S),
+    }
+    assert shared == {HexCoord(col=11, row=10)}
+
+    updated_ships, result = apply_drift({"a": a, "b": b}, WindDirection.SW, 25, 20, 3)
+
+    assert result.drifted_ships == {}
+    assert updated_ships == {"a": a, "b": b}
+    assert [e.metadata["reason"] for e in result.events] == ["occupied", "occupied"]

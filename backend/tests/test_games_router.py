@@ -1804,3 +1804,54 @@ class TestStepMovementCollisions:
             assert event["metadata"]["movement_string"] == "3"
             assert event["metadata"]["executed_movement"] == "1"
             assert event["summary"].endswith("executed movement: 1")
+
+
+class TestDriftIntoShip:
+    """Drift that would overlap another ship is blocked, so the next turn resolves."""
+
+    def test_blocked_drift_keeps_next_turn_movement_resolving(self) -> None:
+        game_id = create_test_game()["game_id"]
+        # Wind from SW blows NE: p1's drift would put its bow on p2's bow.
+        place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
+        place_ship(game_id, "p2_frigate_1", (11, 9), Facing.N)
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        assert game.wind_direction.value == "SW"
+        game.ships["p1_frigate_1"] = game.ships["p1_frigate_1"].model_copy(
+            update={"turns_without_bow_advance": 1}
+        )
+        store.update_game(game)
+
+        def resolve_turn(turn: int, p1_move: str, p2_move: str) -> dict:
+            for side, ship_id, move in (
+                ("P1", "p1_frigate_1", p1_move),
+                ("P2", "p2_frigate_1", p2_move),
+            ):
+                response = client.post(
+                    f"/games/{game_id}/turns/{turn}/orders",
+                    json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": move}]},
+                )
+                assert response.status_code == 200
+            response = client.post(f"/games/{game_id}/turns/{turn}/resolve/movement")
+            assert response.status_code == 200, response.json()
+            return response.json()
+
+        data = resolve_turn(1, "0", "0")
+        blocked = [e for e in data["events"] if e["event_type"] == "drift_blocked"]
+        assert len(blocked) == 1
+        assert blocked[0]["metadata"]["reason"] == "occupied"
+        assert blocked[0]["metadata"]["blocking_ship_ids"] == ["p2_frigate_1"]
+        p1 = data["state"]["ships"]["p1_frigate_1"]
+        assert p1["bow_hex"] == {"col": 10, "row": 10}
+        assert p1["turns_without_bow_advance"] == 2
+
+        assert client.post(f"/games/{game_id}/turns/1/resolve/reload").status_code == 200
+        assert client.post(f"/games/{game_id}/turns/1/advance").status_code == 200
+
+        data = resolve_turn(2, "0", "1")
+        ships = data["state"]["ships"].values()
+        hexes = [(s["bow_hex"]["col"], s["bow_hex"]["row"]) for s in ships] + [
+            (s["stern_hex"]["col"], s["stern_hex"]["row"]) for s in ships
+        ]
+        assert len(hexes) == len(set(hexes))
