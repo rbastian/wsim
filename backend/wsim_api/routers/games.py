@@ -20,6 +20,7 @@ from wsim_core.engine.movement_executor import (
     execute_simultaneous_movement,
 )
 from wsim_core.engine.movement_parser import (
+    MovementActionType,
     MovementParseError,
     parse_movement,
     validate_movement_within_allowance,
@@ -184,6 +185,37 @@ async def delete_game(game_id: str) -> None:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+def _is_no_movement(movement_string: str) -> bool:
+    """Return True if the order parses to no movement (the '0' order)."""
+    try:
+        parsed = parse_movement(movement_string)
+    except MovementParseError:
+        return False
+    return all(
+        action.action_type == MovementActionType.NO_MOVEMENT for action in parsed.actions
+    )
+
+
+def auto_submit_struck_sides(game: Game) -> None:
+    """Store every side whose ships have all struck as submitted and ready.
+
+    Such a side has nothing to order, so it must not hold up the planning phase.
+    """
+    for side in ("P1", "P2"):
+        if all(ship.struck for ship in game.get_ships_by_side(side)):
+            turn_orders = TurnOrders(
+                turn_number=game.turn_number,
+                side=side,
+                orders=[],
+                submitted=True,
+                ready=True,
+            )
+            if side == "P1":
+                game.p1_orders = turn_orders
+            else:
+                game.p2_orders = turn_orders
+
+
 class SubmitOrdersRequest(BaseModel):
     """Request to submit movement orders for a turn."""
 
@@ -235,8 +267,15 @@ async def submit_orders(
             detail=f"Cannot submit orders in phase {game.phase.value}",
         )
 
+    side_ships = game.get_ships_by_side(request.side)
+    if all(ship.struck for ship in side_ships):
+        raise HTTPException(
+            status_code=400,
+            detail=f"All of {request.side}'s ships have struck",
+        )
+
     # Validate that all orders are for ships belonging to this player
-    player_ships = {ship.id for ship in game.get_ships_by_side(request.side)}
+    player_ships = {ship.id for ship in side_ships}
     order_ship_ids = {order.ship_id for order in request.orders}
 
     if not order_ship_ids.issubset(player_ships):
@@ -246,13 +285,24 @@ async def submit_orders(
             detail=f"Invalid ship IDs for {request.side}: {invalid_ships}",
         )
 
-    # Validate that all player's ships have orders
-    if order_ship_ids != player_ships:
-        missing_ships = player_ships - order_ship_ids
+    # Validate that every ship that has not struck has orders
+    missing_names = [
+        ship.name for ship in side_ships if not ship.struck and ship.id not in order_ship_ids
+    ]
+    if missing_names:
         raise HTTPException(
             status_code=400,
-            detail=f"Missing orders for ships: {missing_ships}",
+            detail=f"Missing orders for ships: {', '.join(missing_names)}",
         )
+
+    # A struck ship may only be given the no-movement order
+    for order in request.orders:
+        ship = game.ships[order.ship_id]
+        if ship.struck and not _is_no_movement(order.movement_string):
+            raise HTTPException(
+                status_code=400,
+                detail=f"{ship.name} has struck and cannot move",
+            )
 
     # Create TurnOrders
     turn_orders = TurnOrders(
@@ -974,6 +1024,7 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
     # Clear orders for next turn
     game.p1_orders = None
     game.p2_orders = None
+    auto_submit_struck_sides(game)
 
     # Return to planning phase
     game.phase = GamePhase.PLANNING
