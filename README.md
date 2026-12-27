@@ -238,7 +238,7 @@ an Unfouling Phase (see Fouling below); the game screen does not show it yet.
 - Damage is applied and shown in the event log
 
 **After all desired shots:**
-- Click "Reload Broadsides" to advance
+- Click "End combat" to advance (also if you fire no shots)
 
 #### 4. Reload Phase (Orange)
 

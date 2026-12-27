@@ -119,7 +119,7 @@ def create_reload_event(
     result: ReloadResult,
     turn_number: int,
     ship_name: str,
-) -> EventLogEntry:
+) -> EventLogEntry | None:
     """Create an event log entry for a reload operation.
 
     Args:
@@ -128,7 +128,7 @@ def create_reload_event(
         ship_name: Name of ship for summary
 
     Returns:
-        EventLogEntry documenting the reload
+        EventLogEntry documenting the reload, or None if nothing was reloaded
     """
     reloaded = []
     if result.left_reloaded:
@@ -137,9 +137,9 @@ def create_reload_event(
         reloaded.append("R")
 
     if not reloaded:
-        summary = f"{ship_name}: No reloading needed (all broadsides loaded)"
-    else:
-        summary = f"{ship_name}: Reloaded broadside(s) {', '.join(reloaded)} with roundshot"
+        return None
+
+    summary = f"{ship_name}: Reloaded broadside(s) {', '.join(reloaded)} with roundshot"
 
     return EventLogEntry(
         turn_number=turn_number,

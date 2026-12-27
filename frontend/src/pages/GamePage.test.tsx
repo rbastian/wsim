@@ -323,7 +323,7 @@ describe("GamePage event log", () => {
 });
 
 const END_REASON = "FS Vengeur struck its colours";
-const PHASE_BUTTON = /resolve movement|reload broadsides|advance to turn|movement complete|continue/i;
+const PHASE_BUTTON = /resolve movement|end combat|advance to turn|movement complete|continue/i;
 
 function endedGame(overrides: Partial<Game> = {}): Game {
   const game = makeGame({ phase: "combat", game_ended: true, winner: "P1" });

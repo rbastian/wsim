@@ -266,7 +266,7 @@ Ready state is displayed as:
    • Close panel
 
 8. When done firing:
-   └─> TopHUD "Reload Broadsides" button available
+   └─> TopHUD "End combat" button available (reloads fired broadsides)
    └─> User clicks → POST /api/games/{id}/reload
    └─> Phase transitions to RELOAD → PLANNING (new turn)
 ```

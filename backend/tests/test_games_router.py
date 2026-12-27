@@ -572,6 +572,18 @@ class TestResolveReload:
         data = response.json()
         assert len(data["events"]) >= 0  # May have reload events
 
+    def test_end_combat_without_firing_returns_no_reload_events(self) -> None:
+        """Ending combat with no broadside fired logs no reload events."""
+        game_id, game_state = self.setup_reload_phase()
+        assert game_state["phase"] == "combat"
+
+        response = client.post(f"/games/{game_id}/turns/1/resolve/reload")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert [e for e in data["events"] if e["event_type"] == "reload"] == []
+        assert data["state"]["phase"] == "reload"
+
     def test_resolve_reload_game_not_found(self) -> None:
         """Test resolving reload for non-existent game."""
         response = client.post("/games/nonexistent/turns/1/resolve/reload")

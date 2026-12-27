@@ -139,6 +139,7 @@ class TestScenario1FrigateDuel:
             arc_data = arc_response.json()
 
             # Fire broadsides if targets are in range
+            fired = False
             if p2_ship_id in arc_data["valid_targets"]:
                 fire_response = client.post(
                     f"/games/{game_id}/turns/{turn_num}/combat/fire",
@@ -153,6 +154,7 @@ class TestScenario1FrigateDuel:
                 fire_events = fire_response.json()["events"]
                 assert len(fire_events) > 0
                 assert fire_events[0]["event_type"] == "broadside_fire"
+                fired = True
 
             # P2 fires back if in range
             arc_response_p2 = client.get(f"/games/{game_id}/ships/{p2_ship_id}/broadside/L/arc")
@@ -170,6 +172,7 @@ class TestScenario1FrigateDuel:
                     },
                 )
                 assert fire_response_p2.status_code == 200
+                fired = True
 
             # Check if game ended after combat
             game_response = client.get(f"/games/{game_id}")
@@ -184,9 +187,11 @@ class TestScenario1FrigateDuel:
             reload_state = reload_response.json()["state"]
             assert reload_state["phase"] == "reload"
 
-            # Verify reload events
-            reload_events = reload_response.json()["events"]
-            assert len(reload_events) > 0
+            # Reload events appear only on turns where a ship fired
+            reload_events = [
+                e for e in reload_response.json()["events"] if e["event_type"] == "reload"
+            ]
+            assert bool(reload_events) == fired
 
             # Check if game ended after reload (e.g., turn limit)
             if reload_state["game_ended"]:
