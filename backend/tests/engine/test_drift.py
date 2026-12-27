@@ -544,21 +544,31 @@ def test_group_blocked_by_map_edge_keeps_counters():
     assert updated["b"] == ships["b"]
 
 
-def test_skipped_group_does_not_drift_or_log():
+def test_newly_fouled_group_does_not_drift_and_restarts_its_counters():
+    """A pair that fouled this turn skips drift, and its counters restart at 0."""
     ships = fouled_pair()
+    ships["b"] = ships["b"].model_copy(update={"fouled_with": {"a": 1, "c": 3}})
+    ships["c"] = fouled_ship("c", (20, 10), {"b": 3}, counter=1)
 
-    updated, result = apply_drift(ships, WindDirection.SW, 30, 20, 3, skip={"b"})
+    updated, result = apply_drift(ships, WindDirection.SW, 30, 20, 3)
 
     assert result.events == []
-    assert updated == ships
+    for ship_id in ("a", "b", "c"):
+        assert updated[ship_id].bow_hex == ships[ship_id].bow_hex
+    assert updated["a"].turns_without_bow_advance == 2
+    assert updated["b"].turns_without_bow_advance == 0
+    assert updated["c"].turns_without_bow_advance == 0
 
 
-def test_check_and_apply_drift_passes_skip_through():
-    ship = create_test_ship(turns_without_bow_advance=1)
+def test_check_and_apply_drift_restarts_newly_fouled_counter():
+    ships = fouled_pair(counter_a=1, counter_b=1)
+    for ship_id, other_id in (("a", "b"), ("b", "a")):
+        ships[ship_id] = ships[ship_id].model_copy(update={"fouled_with": {other_id: 2}})
 
     updated, result = check_and_apply_drift(
-        {"ship1": ship}, {"ship1": False}, WindDirection.N, 30, 20, 2, skip={"ship1"}
+        ships, {"a": False, "b": False}, WindDirection.SW, 30, 20, 2
     )
 
     assert result.events == []
-    assert updated["ship1"].turns_without_bow_advance == 2
+    assert updated["a"].turns_without_bow_advance == 0
+    assert updated["b"].turns_without_bow_advance == 0

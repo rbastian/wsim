@@ -4,8 +4,6 @@ Implements the drift rule: ships that fail to advance their bow hex for 2 consec
 turns must drift 1 hex downwind.
 """
 
-from collections.abc import Collection
-
 from pydantic import BaseModel, Field
 
 from ..models.common import Facing, GamePhase, WindDirection
@@ -79,7 +77,6 @@ def apply_drift(
     map_width: int,
     map_height: int,
     turn_number: int,
-    skip: Collection[str] = (),
 ) -> tuple[dict[str, Ship], DriftResult]:
     """Apply drift to ships that haven't advanced for 2 turns.
 
@@ -92,14 +89,16 @@ def apply_drift(
     its counters, so it tries again next turn. A ship or group that drifts
     resets its counters to 0.
 
+    A ship that fouled this turn (a fouled_with turn equal to turn_number) does
+    not drift, nor does its group, and its counter restarts at 0 after this
+    drift step (8.3.6), so a pair that fouls on turn T first drifts on T + 2.
+
     Args:
         ships: Dictionary of all ships by ship_id
         wind_direction: Current wind direction
         map_width: Map width for bounds checking
         map_height: Map height for bounds checking
-        turn_number: Current turn number for event logging
-        skip: Ids of ships that do not drift this phase; a group with any of
-            them does not drift either
+        turn_number: Current turn number, for newly fouled ships and event logging
 
     Returns:
         Tuple of (updated ships dict, drift result with events)
@@ -129,21 +128,29 @@ def apply_drift(
             )
         )
 
+    newly_fouled = {
+        ship_id for ship_id, ship in ships.items() if turn_number in ship.fouled_with.values()
+    }
+
     # Each fouled group drifts as one unit; every other ship is a unit of its own.
     # Units and their ships keep the order of the ships dict.
-    groups = fouled_groups(ships)
-    grouped = {ship_id for group in groups for ship_id in group}
-    units = groups + [{ship_id} for ship_id in ships if ship_id not in grouped]
-    order = {ship_id: index for index, ship_id in enumerate(ships)}
-    units.sort(key=lambda unit: min(order[ship_id] for ship_id in unit))
+    group_of = {ship_id: group for group in fouled_groups(ships) for ship_id in group}
+    units: list[list[str]] = []
+    seen: set[str] = set()
+    for ship_id in ships:
+        if ship_id not in seen:
+            unit = group_of.get(ship_id, {ship_id})
+            seen |= unit
+            units.append([s for s in ships if s in unit])
 
     # Work out where every drifting unit would go before moving any of them.
     targets: dict[str, tuple[HexCoord, HexCoord]] = {}
     drifting_units: list[list[str]] = []
-    for unit in units:
-        if unit & set(skip) or all(ships[s].turns_without_bow_advance < 2 for s in unit):
+    for members in units:
+        if newly_fouled & set(members) or all(
+            ships[s].turns_without_bow_advance < 2 for s in members
+        ):
             continue
-        members = sorted(unit, key=order.__getitem__)
         unit_targets: dict[str, tuple[HexCoord, HexCoord]] = {}
         for ship_id in members:
             ship = ships[ship_id]
@@ -229,6 +236,11 @@ def apply_drift(
                 )
             )
 
+    for ship_id in newly_fouled:
+        updated_ships[ship_id] = updated_ships[ship_id].model_copy(
+            update={"turns_without_bow_advance": 0}
+        )
+
     result = DriftResult(drifted_ships=drifted_ships, events=events)
     return updated_ships, result
 
@@ -240,7 +252,6 @@ def check_and_apply_drift(
     map_width: int,
     map_height: int,
     turn_number: int,
-    skip: Collection[str] = (),
 ) -> tuple[dict[str, Ship], DriftResult]:
     """Update drift tracking and apply drift in one step.
 
@@ -254,7 +265,6 @@ def check_and_apply_drift(
         map_width: Map width for bounds checking
         map_height: Map height for bounds checking
         turn_number: Current turn number for event logging
-        skip: Ids of ships that do not drift this phase (see apply_drift)
 
     Returns:
         Tuple of (updated ships dict, drift result with events)
@@ -263,4 +273,4 @@ def check_and_apply_drift(
     tracked_ships = update_drift_tracking(ships, movement_result)
 
     # Then apply drift to ships that need it
-    return apply_drift(tracked_ships, wind_direction, map_width, map_height, turn_number, skip)
+    return apply_drift(tracked_ships, wind_direction, map_width, map_height, turn_number)

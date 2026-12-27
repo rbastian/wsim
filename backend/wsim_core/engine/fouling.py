@@ -11,7 +11,7 @@ from ..models.common import GamePhase
 from ..models.events import EventLogEntry
 from ..models.ship import Ship
 from .collision import CollisionRecord
-from .movement_parser import MovementActionType, ParsedMovement
+from .movement_parser import ParsedMovement, is_no_movement
 from .rng import RNG
 
 # Fouling Table: a total of this or more fouls.
@@ -31,24 +31,6 @@ class FoulingResult(BaseModel):
     fouled: bool = Field(description="Whether the pair fouls")
     events: list[EventLogEntry] = Field(
         default_factory=list, description="Event log entries for the roll"
-    )
-
-
-def _is_stationary(order: ParsedMovement | None) -> bool:
-    """A ship with no order, or an order that parses to no movement, is stationary."""
-    return order is None or all(
-        action.action_type == MovementActionType.NO_MOVEMENT for action in order.actions
-    )
-
-
-def _forward_hexes(order: ParsedMovement | None) -> int:
-    """Forward hexes summed over the whole order (L1R2 = 3)."""
-    if order is None:
-        return 0
-    return sum(
-        action.distance
-        for action in order.actions
-        if action.action_type == MovementActionType.MOVE_FORWARD
     )
 
 
@@ -76,9 +58,10 @@ def roll_fouling(
         The roll, its modifiers and outcome, and a 'fouling_check' event.
     """
     orders = [plotted.get(ship_id) for ship_id in record.ship_ids]
+    # A ship with no order (struck) is stationary.
     modifiers = {
-        "stationary": sum(_is_stationary(order) for order in orders),
-        "speed": sum(_forward_hexes(order) > 2 for order in orders),
+        "stationary": sum(order is None or is_no_movement(order) for order in orders),
+        "speed": sum(order is not None and order.total_forward_hexes > 2 for order in orders),
     }
     modifiers = {name: value for name, value in modifiers.items() if value}
 

@@ -129,6 +129,13 @@ def parse_movement(notation: str) -> ParsedMovement:
     )
 
 
+def is_no_movement(parsed_movement: ParsedMovement) -> bool:
+    """Return True if the parsed order is no movement (the '0' order)."""
+    return all(
+        action.action_type == MovementActionType.NO_MOVEMENT for action in parsed_movement.actions
+    )
+
+
 def validate_movement_within_allowance(
     parsed_movement: ParsedMovement, movement_allowance: int
 ) -> None:
