@@ -295,6 +295,7 @@ describe("GamePage event log", () => {
     const before = makeGame({ phase: "combat" });
     const fired: Game = {
       ...before,
+      revision: 1,
       ships: { ...before.ships, p1_frigate: { ...before.ships.p1_frigate, load_L: "E" } },
       event_log: [
         makeEvent({
@@ -305,9 +306,10 @@ describe("GamePage event log", () => {
         }),
       ],
     };
-    const p1Done: Game = { ...fired, combat_done: { P1: true, P2: false } };
+    const p1Done: Game = { ...fired, revision: 2, combat_done: { P1: true, P2: false } };
     const ended: Game = {
       ...p1Done,
+      revision: 3,
       phase: "reload",
       combat_done: { P1: true, P2: true },
       ships: { ...fired.ships, p2_frigate: { ...fired.ships.p2_frigate, hull: 8, crew: 7 } },
@@ -408,7 +410,7 @@ describe("GamePage event log", () => {
     const late = mockArcWithLateStarboard();
     mockedApi.getGame.mockResolvedValue(before);
     mockedApi.finishCombat.mockResolvedValue({
-      state: { ...before, combat_done: { P1: true, P2: false } },
+      state: { ...before, revision: 1, combat_done: { P1: true, P2: false } },
       events: [],
     });
     const { container } = renderGamePage();
@@ -431,7 +433,7 @@ describe("GamePage event log", () => {
     const late = mockArcWithLateStarboard();
     mockedApi.getGame.mockResolvedValue(before);
     mockedApi.finishCombat.mockResolvedValue({
-      state: { ...before, phase: "reload", combat_done: { P1: true, P2: true } },
+      state: { ...before, revision: 1, phase: "reload", combat_done: { P1: true, P2: true } },
       events: [],
     });
     const { container } = renderGamePage();
@@ -470,6 +472,7 @@ describe("GamePage event log", () => {
     });
     const after: Game = {
       ...before,
+      revision: 1,
       ships: {
         ...before.ships,
         p1_frigate: { ...before.ships.p1_frigate, load_L: "E" },
@@ -504,7 +507,6 @@ describe("GamePage event log", () => {
 
     expect(await within(log).findByText(FIRE_SUMMARY)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /event log/i })).toBe(log);
-    expect(mockedApi.getGame).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(liveRegion()).toHaveTextContent(FIRE_SUMMARY));
     expect(liveRegion()).toHaveAttribute("aria-live", "polite");
   });
@@ -517,6 +519,7 @@ describe("GamePage event log", () => {
     });
     const after: Game = {
       ...before,
+      revision: 1,
       phase: "combat",
       event_log: [
         makeEvent({ summary: MOVE_SUMMARY }),
@@ -635,7 +638,7 @@ describe("GamePage after the game ends", () => {
   it("clears the broadside arc and targets when a winning shot ends the game", async () => {
     const user = userEvent.setup();
     const before = makeGame({ phase: "combat" });
-    const won = endedGame();
+    const won = endedGame({ revision: 1 });
     let resolveStarboardArc: (() => void) | null = null;
     mockedApi.getBroadsideArc.mockImplementation((_gameId, _shipId, broadside) =>
       broadside === "L"
@@ -820,6 +823,7 @@ describe("GamePage ship selection", () => {
     const before = makeGame({ phase: "combat" });
     // The fire response is deserialized afresh, so every ship in it is a new object
     const after: Game = JSON.parse(JSON.stringify(before));
+    after.revision = 1;
     after.ships.p1_frigate.load_L = "E";
     let resolveVengeurArc: () => void = () => {};
     mockedApi.getBroadsideArc.mockImplementation((_gameId, shipId) =>

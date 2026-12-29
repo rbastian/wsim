@@ -9,6 +9,8 @@ interface PlanningControlsProps {
   ship: Ship;
   game: Game;
   onGameUpdate: (game: Game) => void;
+  // Told of each failed action, so the page can refetch a game that changed under it
+  onActionError?: (err: unknown) => void;
   onPreviewPath?: (shipId: string | null, movement: string) => void;
 }
 
@@ -38,7 +40,7 @@ function validateMovementSyntax(movement: string): { valid: boolean; error?: str
   return { valid: true };
 }
 
-export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: PlanningControlsProps) {
+export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPreviewPath }: PlanningControlsProps) {
   // A fouled ship cannot move or turn, so its only order is 0
   const [movement, setMovement] = useState<string>(ship.fouled ? "0" : "");
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -69,17 +71,16 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
     );
   })();
 
-  // Initialize movement from existing orders
+  // Initialize movement from existing orders. A poll brings a new orders object each time, so
+  // reset the draft only when this ship's submitted order, the turn or the phase really changes
+  const submittedMovement = playerOrdersData?.orders.find(o => o.ship_id === ship.id)?.movement_string;
   useEffect(() => {
-    if (playerOrdersData && playerOrdersData.orders.length > 0) {
-      const shipOrder = playerOrdersData.orders.find(o => o.ship_id === ship.id);
-      if (shipOrder && !fouled) {
-        setMovement(shipOrder.movement_string);
-        const validation = validateMovementSyntax(shipOrder.movement_string);
-        setIsValid(validation.valid);
-      }
+    if (submittedMovement !== undefined && !fouled) {
+      setMovement(submittedMovement);
+      const validation = validateMovementSyntax(submittedMovement);
+      setIsValid(validation.valid);
     }
-  }, [playerOrdersData, ship.id, fouled]);
+  }, [submittedMovement, ship.id, fouled, game.turn_number, game.phase]);
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
@@ -144,6 +145,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
       onGameUpdate(response.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit orders");
+      onActionError?.(err);
       console.error("Failed to submit orders:", err);
     } finally {
       setSubmitting(false);
@@ -164,6 +166,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onPreviewPath }: Pl
       onGameUpdate(response.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to mark ready");
+      onActionError?.(err);
       console.error("Failed to mark ready:", err);
     } finally {
       setMarkingReady(false);

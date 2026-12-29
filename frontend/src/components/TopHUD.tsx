@@ -8,10 +8,12 @@ import type { Game } from "../types/game";
 interface TopHUDProps {
   game: Game;
   onGameUpdate: (game: Game) => void;
+  // Told of each failed action, so the page can refetch a game that changed under it
+  onActionError?: (err: unknown) => void;
   shipReadyState: Map<string, boolean>;
 }
 
-export function TopHUD({ game, onGameUpdate, shipReadyState }: TopHUDProps) {
+export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState }: TopHUDProps) {
   // Calculate ready count for planning phase
   const getReadyStats = () => {
     if (game.phase !== 'planning') return null;
@@ -93,7 +95,7 @@ export function TopHUD({ game, onGameUpdate, shipReadyState }: TopHUDProps) {
 
       {/* Right: Phase Action Button */}
       <div style={{ flex: '0 0 auto' }}>
-        <PhaseActionButton game={game} onGameUpdate={onGameUpdate} />
+        <PhaseActionButton game={game} onGameUpdate={onGameUpdate} onActionError={onActionError} />
       </div>
     </div>
   );

@@ -59,6 +59,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
   return {
     id: TEST_GAME_ID,
     scenario_id: "frigate_duel",
+    revision: 0,
     turn_number: 1,
     phase: "planning",
     map_width: 10,

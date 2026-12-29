@@ -97,6 +97,7 @@ export interface PendingBroadside {
 export interface Game {
   id: string;
   scenario_id: string;
+  revision: number;
   turn_number: number;
   phase: GamePhase;
   map_width: number;

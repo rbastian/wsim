@@ -18,6 +18,7 @@ import { fouledPartnerNames } from "../types/fouling";
 import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
+import { useGamePolling } from "../hooks/useGamePolling";
 
 // Why the game ended: the newest game_end event's summary, or else one line per struck ship
 function gameEndReasons(game: Game): string[] {
@@ -50,6 +51,8 @@ export function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
   const navigate = useNavigate();
   const [game, setGame] = useState<Game | null>(null);
+  // The game on screen, read by updates that arrive between renders
+  const gameRef = useRef<Game | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null);
@@ -143,6 +146,7 @@ export function GamePage() {
         setLoading(true);
         setError(null);
         const gameData = await api.getGame(gameId);
+        gameRef.current = gameData;
         setGame(gameData);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load game");
@@ -256,7 +260,13 @@ export function GamePage() {
     }, 300);
   };
 
+  // Shows a game state from a poll or an action response, unless the screen already shows that
+  // revision or a newer one
   const handleGameUpdate = (updatedGame: Game) => {
+    const game = gameRef.current;
+    if (game && updatedGame.revision <= game.revision) return;
+    gameRef.current = updatedGame;
+
     // Phase, turn and game-end news is urgent and goes to the alert region.
     // Collect it into one message, because each announce call replaces the one before it.
     const urgent: string[] = [];
@@ -304,6 +314,17 @@ export function GamePage() {
     }
 
     setGame(updatedGame);
+  };
+
+  const { connectionLost, refetch } = useGamePolling(
+    gameId,
+    handleGameUpdate,
+    game !== null && !game.game_ended
+  );
+
+  // A refused action means the screen is out of date, so fetch the game at once
+  const handleActionError = (err: unknown) => {
+    if ((err as { status?: unknown } | null)?.status === 400) refetch();
   };
 
   const handleBroadsideSelected = useCallback(async (shipId: string, broadside: Broadside) => {
@@ -384,7 +405,28 @@ export function GamePage() {
       <SkipLinks />
 
       {/* Top HUD with wind rose, turn/phase indicator, and phase action button */}
-      <TopHUD game={game} onGameUpdate={handleGameUpdate} shipReadyState={shipReadyState} />
+      <TopHUD
+        game={game}
+        onGameUpdate={handleGameUpdate}
+        onActionError={handleActionError}
+        shipReadyState={shipReadyState}
+      />
+
+      {connectionLost && (
+        <div
+          role="status"
+          style={{
+            padding: '4px 12px',
+            backgroundColor: '#f2ebdc',
+            borderBottom: '1px solid #8b7355',
+            color: '#8a4f26',
+            fontSize: '12px',
+            textAlign: 'center',
+          }}
+        >
+          Connection lost, retrying
+        </div>
+      )}
 
       {/* Victory Banner */}
       {game.game_ended && (
@@ -503,7 +545,9 @@ export function GamePage() {
         <EventLog events={game.event_log} currentTurn={game.turn_number} />
       </div>
 
-      {showUnfouling && <UnfoulingPanel game={game} onGameUpdate={handleGameUpdate} />}
+      {showUnfouling && (
+        <UnfoulingPanel game={game} onGameUpdate={handleGameUpdate} onActionError={handleActionError} />
+      )}
 
       {/* Ship Action Panel - slides in from right */}
       <ShipActionPanel
@@ -522,6 +566,7 @@ export function GamePage() {
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
+            onActionError={handleActionError}
             onPreviewPath={handlePreviewPath}
           />
         )}
@@ -533,6 +578,7 @@ export function GamePage() {
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
+            onActionError={handleActionError}
             onBroadsideSelected={handleBroadsideSelected}
             onClearArc={handleClearArc}
             onTargetSelected={handleTargetSelected}
