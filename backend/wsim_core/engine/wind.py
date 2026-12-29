@@ -10,17 +10,18 @@ from typing import Literal
 
 from ..models.common import Facing, WindDirection
 from ..models.ship import Ship
+from .movement_executor import turn_left, turn_right
 from .movement_parser import MovementActionType, MovementParseError, ParsedMovement
 
 Attitude = Literal["A", "B", "C", "D"]
 
-_DIRECTION_ORDER = ["N", "NE", "SE", "S", "SW", "NW"]
+_DIRECTION_ORDER = list(Facing)
 _ATTITUDE_BY_STEPS: dict[int, Attitude] = {0: "D", 1: "C", 2: "A", 3: "B"}
 
 
 def wind_attitude(facing: Facing, wind_direction: WindDirection) -> Attitude:
     """Return the wind attitude of a ship with this facing in this wind."""
-    steps = abs(_DIRECTION_ORDER.index(facing.value) - _DIRECTION_ORDER.index(wind_direction.value))
+    steps = abs(_DIRECTION_ORDER.index(facing) - _DIRECTION_ORDER.index(Facing(wind_direction)))
     return _ATTITUDE_BY_STEPS[min(steps, 6 - steps)]
 
 
@@ -91,8 +92,8 @@ def validate_movement_against_wind(
             )
 
         if is_turn:
-            offset = -1 if action.action_type == MovementActionType.TURN_LEFT else 1
-            facing = Facing(_DIRECTION_ORDER[(_DIRECTION_ORDER.index(facing.value) + offset) % 6])
+            turn = turn_left if action.action_type == MovementActionType.TURN_LEFT else turn_right
+            facing = turn(facing)
             stretch = 0
             stopped = wind_attitude(facing, wind_direction) == "D"
         else:

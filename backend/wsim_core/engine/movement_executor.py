@@ -15,7 +15,6 @@ from ..models.ship import Ship
 from .collision import CollisionRecord, detect_hex_occupancy, resolve_step_collisions
 from .movement_parser import MovementActionType, MovementParseError, ParsedMovement
 from .rng import RNG, create_rng
-from .wind import validate_movement_against_wind
 
 
 class MovementExecutionError(Exception):
@@ -327,6 +326,9 @@ def execute_simultaneous_movement(
             raise MovementExecutionError(f"Ships {names} share a hex before movement")
 
     if wind_direction is not None:
+        # Imported here because wind.py imports this module's turn helpers.
+        from .wind import validate_movement_against_wind
+
         for ship_id, parsed in movements.items():
             try:
                 validate_movement_against_wind(parsed, ships[ship_id], wind_direction)
