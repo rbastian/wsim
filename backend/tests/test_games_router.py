@@ -1668,9 +1668,7 @@ class TestStepMovementCollisions:
         assert "step 2" in collision["summary"]
         assert "(10, 11)" in collision["summary"]
 
-        movements = {
-            e["metadata"]["ship_id"]: e for e in events if e["event_type"] == "movement"
-        }
+        movements = {e["metadata"]["ship_id"]: e for e in events if e["event_type"] == "movement"}
         assert len(movements) == 2
         for ship_id, submitted, executed in (
             ("p1_frigate_1", "2", "1"),

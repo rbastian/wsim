@@ -454,4 +454,6 @@ def test_wind_direction_allows_legal_orders():
 def test_without_wind_direction_the_speed_check_stays():
     ships = {"a": make_ship("a", (5, 10), Facing.SE, speed=2)}
     with pytest.raises(MovementExecutionError, match="exceeds battle sail speed"):
-        execute_simultaneous_movement(ships, {"a": parse_movement("3")}, MAP_W, MAP_H, FixedRNG([1]))
+        execute_simultaneous_movement(
+            ships, {"a": parse_movement("3")}, MAP_W, MAP_H, FixedRNG([1])
+        )

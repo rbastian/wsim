@@ -100,5 +100,7 @@ def validate_movement_against_wind(
             stretch_limit = attitude_allowance(attitude, ship.battle_sail_speed)
             stretch += action.distance
             if stretch > stretch_limit:
-                raise refuse(f"Attitude {attitude} allows {stretch_limit} hexes in a straight stretch")
+                raise refuse(
+                    f"Attitude {attitude} allows {stretch_limit} hexes in a straight stretch"
+                )
         last_was_turn = is_turn

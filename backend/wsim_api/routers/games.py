@@ -26,11 +26,11 @@ from wsim_core.engine.movement_parser import (
     is_no_movement,
     parse_movement,
 )
-from wsim_core.engine.wind import validate_movement_against_wind
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
 from wsim_core.engine.rng import create_rng
 from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
 from wsim_core.engine.victory import check_victory_condition, create_victory_event
+from wsim_core.engine.wind import validate_movement_against_wind
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
 from wsim_core.models.game import Game, PendingBroadside, UnfoulingAttempt
