@@ -2,6 +2,7 @@
 // in a MemoryRouter so useParams finds the game ID.
 // Tests that use it must mock the api client first: vi.mock("../api/client").
 
+import { StrictMode, type ReactNode } from "react";
 import { render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { GamePage } from "../pages/GamePage";
@@ -84,13 +85,19 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
 // Text of the stand-in for the home page, so tests can check navigation to "/"
 export const HOME_PAGE_PROBE = "Home page probe";
 
-export function renderGamePage(gameId: string = TEST_GAME_ID) {
-  return render(
+// strict renders in StrictMode; extra renders inside the router, beside the routes
+export function renderGamePage(
+  gameId: string = TEST_GAME_ID,
+  { strict = false, extra }: { strict?: boolean; extra?: ReactNode } = {}
+) {
+  const page = (
     <MemoryRouter initialEntries={[`/game/${gameId}`]}>
+      {extra}
       <Routes>
         <Route path="/" element={<p>{HOME_PAGE_PROBE}</p>} />
         <Route path="/game/:gameId" element={<GamePage />} />
       </Routes>
     </MemoryRouter>
   );
+  return render(strict ? <StrictMode>{page}</StrictMode> : page);
 }

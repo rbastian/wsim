@@ -137,6 +137,8 @@ export function GamePage() {
   // Fetch game state on mount
   useEffect(() => {
     gameIdRef.current = gameId;
+    // The game on screen belongs to the old route; revisions of another game do not compare
+    gameRef.current = null;
     if (!gameId) {
       setError("No game ID provided");
       setLoading(false);
@@ -153,7 +155,7 @@ export function GamePage() {
         if (superseded) return;
         // A poll may already show this game at the same or a newer revision
         const shown = gameRef.current;
-        if (shown?.id === gameData.id && gameData.revision <= shown.revision) return;
+        if (shown && gameData.revision <= shown.revision) return;
         gameRef.current = gameData;
         setGame(gameData);
       } catch (err) {
@@ -276,8 +278,7 @@ export function GamePage() {
   // screen already shows that revision of this game or a newer one
   const handleGameUpdate = (updatedGame: Game) => {
     if (updatedGame.id !== gameIdRef.current) return;
-    const shown = gameRef.current;
-    const game = shown?.id === updatedGame.id ? shown : null;
+    const game = gameRef.current;
     if (game && updatedGame.revision <= game.revision) return;
     gameRef.current = updatedGame;
 

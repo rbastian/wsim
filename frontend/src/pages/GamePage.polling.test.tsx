@@ -1,13 +1,11 @@
 // GamePage keeps up with the other player: it polls the game, shows only newer revisions,
 // and refetches after a refused action
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { StrictMode } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { POLL_INTERVAL_MS } from "../hooks/useGamePolling";
-import { GamePage } from "./GamePage";
-import { makeEvent, makeGame, renderGamePage, TEST_GAME_ID } from "../test/gamePageHarness";
+import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
 import { advance, setUpPolling, setVisibility } from "../test/pollingHarness";
 import type { Game } from "../types/game";
 
@@ -274,15 +272,7 @@ describe("GamePage polling", () => {
       .mockReturnValueOnce(new Promise((resolve) => (firstLoad = resolve)))
       .mockResolvedValueOnce(readyGame());
     mockedApi.resolveMovement.mockResolvedValue({ state: combatGame(1), events: [] });
-    render(
-      <StrictMode>
-        <MemoryRouter initialEntries={[`/game/${TEST_GAME_ID}`]}>
-          <Routes>
-            <Route path="/game/:gameId" element={<GamePage />} />
-          </Routes>
-        </MemoryRouter>
-      </StrictMode>
-    );
+    renderGamePage(undefined, { strict: true });
     await advance(0);
     expect(mockedApi.getGame).toHaveBeenCalledTimes(2);
 
@@ -309,14 +299,7 @@ describe("GamePage polling", () => {
     mockedApi.resolveMovement.mockReturnValue(
       new Promise((resolve) => (respond = (state) => resolve({ state, events: [] })))
     );
-    render(
-      <MemoryRouter initialEntries={[`/game/${TEST_GAME_ID}`]}>
-        <GoToOtherGame />
-        <Routes>
-          <Route path="/game/:gameId" element={<GamePage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderGamePage(undefined, { extra: <GoToOtherGame /> });
     await advance(0);
     fireEvent.click(resolveButton()!);
 

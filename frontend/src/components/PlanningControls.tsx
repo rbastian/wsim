@@ -81,7 +81,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
       const validation = validateMovementSyntax(submittedMovement);
       setIsValid(validation.valid);
     }
-  }, [submittedMovement, ship.id, fouled]);
+  }, [submittedMovement, fouled]);
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
