@@ -10,6 +10,8 @@ interface CombatControlsProps {
   ship: Ship;
   game: Game;
   onGameUpdate: (game: Game) => void;
+  // Told of each failed action, so the page can refetch a game that changed under it
+  onActionError?: (err: unknown) => void;
   onBroadsideSelected: (shipId: string, broadside: Broadside) => void;
   onClearArc: () => void;
   onTargetSelected?: (targetId: string | null) => void;
@@ -39,6 +41,7 @@ export function CombatControls({
   ship,
   game,
   onGameUpdate,
+  onActionError,
   onBroadsideSelected,
   onClearArc,
   onTargetSelected,
@@ -111,6 +114,7 @@ export function CombatControls({
       setSelectedAim("hull");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to fire broadside");
+      onActionError?.(err);
       console.error("Failed to fire broadside:", err);
     } finally {
       setFiring(false);

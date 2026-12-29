@@ -36,3 +36,52 @@ describe("PlanningControls order submission", () => {
     expect(await submitTyped(" 3 ")).toBe("3");
   });
 });
+
+describe("PlanningControls movement draft", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function withP1Order(movement: string, revision: number) {
+    return makeGame({
+      revision,
+      p1_orders: {
+        turn_number: 1,
+        side: "P1",
+        orders: [{ ship_id: "p1_frigate", movement_string: movement }],
+        ready: false,
+      },
+    });
+  }
+
+  function controls(game: ReturnType<typeof makeGame>) {
+    return <PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />;
+  }
+
+  function input() {
+    return screen.getByRole("textbox", { name: "Movement orders input" });
+  }
+
+  it("keeps a typed draft when a poll returns the same submitted orders", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(controls(withP1Order("2", 1)));
+    expect(input()).toHaveValue("2");
+
+    await user.clear(input());
+    await user.type(input(), "L1");
+    rerender(controls(withP1Order("2", 2)));
+
+    expect(input()).toHaveValue("L1");
+  });
+
+  it("shows the submitted order when that ship's order changes", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(controls(withP1Order("2", 1)));
+
+    await user.clear(input());
+    await user.type(input(), "L1");
+    rerender(controls(withP1Order("R3", 2)));
+
+    expect(input()).toHaveValue("R3");
+  });
+});

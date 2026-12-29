@@ -41,6 +41,9 @@ class Game(BaseModel):
     # Identity
     id: str = Field(description="Unique game identifier")
     scenario_id: str = Field(description="Scenario this game is based on")
+    revision: int = Field(
+        ge=0, default=0, description="Number of state changes; each change increments it once"
+    )
 
     # Game state
     turn_number: int = Field(ge=1, default=1, description="Current turn number")

@@ -188,6 +188,12 @@ async def delete_game(game_id: str) -> None:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+def _save_change(game: Game) -> None:
+    """Increment the game's revision once and store it."""
+    game.revision += 1
+    get_game_store().update_game(game)
+
+
 def _is_no_movement(movement_string: str) -> bool:
     """Return True if the order parses to no movement (the '0' order)."""
     try:
@@ -335,7 +341,7 @@ async def submit_orders(
     _store_orders(game, turn_orders)
 
     # Update game in store
-    store.update_game(game)
+    _save_change(game)
 
     return SubmitOrdersResponse(state=game, orders_submitted=True)
 
@@ -411,7 +417,7 @@ async def mark_ready(game_id: str, turn: int, request: MarkReadyRequest) -> Mark
     )
 
     # Update game in store
-    store.update_game(game)
+    _save_change(game)
 
     return MarkReadyResponse(state=game, ready=True, both_ready=both_ready)
 
@@ -607,7 +613,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     all_events.extend(_start_combat(game, turn))
 
     # Update game in store
-    store.update_game(game)
+    _save_change(game)
 
     return ResolveMovementResponse(state=game, events=all_events)
 
@@ -872,7 +878,7 @@ async def fire_broadside(
     game.event_log.append(event)
 
     # Update game in store
-    store.update_game(game)
+    _save_change(game)
 
     return FireBroadsideResponse(state=game, events=[event])
 
@@ -921,10 +927,13 @@ async def combat_done(game_id: str, turn: int, request: CombatDoneRequest) -> Co
             detail=f"Cannot finish firing in phase {game.phase.value}",
         )
 
+    if game.combat_done[request.side]:
+        return CombatDoneResponse(state=game, events=[])
+
     game.combat_done[request.side] = True
     events = _end_combat(game, turn) if all(game.combat_done.values()) else []
 
-    store.update_game(game)
+    _save_change(game)
 
     return CombatDoneResponse(state=game, events=events)
 
@@ -1097,7 +1106,7 @@ async def resolve_reload(game_id: str, turn: int) -> ResolveReloadResponse:
     reload_events = _end_combat(game, turn)
 
     # Update game in store
-    store.update_game(game)
+    _save_change(game)
 
     return ResolveReloadResponse(state=game, events=reload_events)
 
@@ -1180,7 +1189,7 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
         game.phase = GamePhase.PLANNING
 
     # Update game in store
-    store.update_game(game)
+    _save_change(game)
 
     return AdvanceTurnResponse(state=game)
 
@@ -1287,7 +1296,7 @@ async def attempt_unfouling(
     game.event_log.extend(result.events)
     _end_unfouling_if_finished(game)
 
-    get_game_store().update_game(game)
+    _save_change(game)
 
     return UnfoulingAttemptResponse(state=game, events=result.events)
 
@@ -1318,9 +1327,12 @@ async def unfouling_done(
     """
     game = _get_unfouling_game(game_id, turn)
 
+    if game.unfouling_done[request.side]:
+        return UnfoulingDoneResponse(state=game)
+
     game.unfouling_done[request.side] = True
     _end_unfouling_if_finished(game)
 
-    get_game_store().update_game(game)
+    _save_change(game)
 
     return UnfoulingDoneResponse(state=game)

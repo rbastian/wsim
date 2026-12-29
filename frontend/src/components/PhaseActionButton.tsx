@@ -7,9 +7,11 @@ import type { Game, Side } from "../types/game";
 interface PhaseActionButtonProps {
   game: Game;
   onGameUpdate: (game: Game) => void;
+  // Told of each failed action, so the page can refetch a game that changed under it
+  onActionError?: (err: unknown) => void;
 }
 
-export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps) {
+export function PhaseActionButton({ game, onGameUpdate, onActionError }: PhaseActionButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,6 +28,7 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
       onGameUpdate(response.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to resolve movement");
+      onActionError?.(err);
       console.error("Failed to resolve movement:", err);
     } finally {
       setLoading(false);
@@ -41,6 +44,7 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
       onGameUpdate(response.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to finish firing");
+      onActionError?.(err);
       console.error("Failed to finish firing:", err);
     } finally {
       setLoading(false);
@@ -55,6 +59,7 @@ export function PhaseActionButton({ game, onGameUpdate }: PhaseActionButtonProps
       onGameUpdate(response.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to advance turn");
+      onActionError?.(err);
       console.error("Failed to advance turn:", err);
     } finally {
       setLoading(false);

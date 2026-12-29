@@ -1,5 +1,6 @@
 """Tests for persistence API endpoints."""
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -153,6 +154,31 @@ def test_load_game_success(persistent_store, sample_game):
     loaded_game = persistent_store.get_game(sample_game.id)
     assert loaded_game is not None
     assert loaded_game.id == sample_game.id
+
+
+def test_load_game_increments_revision(persistent_store, sample_game):
+    """Loading a game is a state change, so its revision goes up by one."""
+    sample_game.revision = 4
+    persistent_store._persistence.save_game(sample_game)
+
+    response = client.post(f"/persistence/games/{sample_game.id}/load")
+
+    assert response.status_code == 200
+    assert client.get(f"/games/{sample_game.id}").json()["revision"] == 5
+
+
+def test_load_game_without_revision_starts_from_zero(persistent_store, sample_game, temp_save_dir):
+    """A game saved before revisions existed loads as 0, then the load makes it 1."""
+    persistent_store._persistence.save_game(sample_game)
+    path = temp_save_dir / f"{sample_game.id}.json"
+    data = json.loads(path.read_text())
+    data.pop("revision", None)
+    path.write_text(json.dumps(data))
+
+    response = client.post(f"/persistence/games/{sample_game.id}/load")
+
+    assert response.status_code == 200
+    assert client.get(f"/games/{sample_game.id}").json()["revision"] == 1
 
 
 def test_load_game_not_found(persistent_store):

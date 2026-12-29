@@ -10,6 +10,8 @@ import { SHIP_ACTION_PANEL_WIDTH } from "./ShipActionPanel";
 interface UnfoulingPanelProps {
   game: Game;
   onGameUpdate: (game: Game) => void;
+  // Told of each failed action, so the page can refetch a game that changed under it
+  onActionError?: (err: unknown) => void;
 }
 
 interface PairRow {
@@ -68,7 +70,7 @@ const buttonStyle = (enabled: boolean): React.CSSProperties => ({
   cursor: enabled ? "pointer" : "not-allowed",
 });
 
-export function UnfoulingPanel({ game, onGameUpdate }: UnfoulingPanelProps) {
+export function UnfoulingPanel({ game, onGameUpdate, onActionError }: UnfoulingPanelProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Cut rigging checkbox state, by "<ship>:<partner>"
@@ -82,6 +84,7 @@ export function UnfoulingPanel({ game, onGameUpdate }: UnfoulingPanelProps) {
       onGameUpdate(response.state);
     } catch (err) {
       setError(err instanceof Error ? err.message : fallback);
+      onActionError?.(err);
     } finally {
       setBusy(false);
     }

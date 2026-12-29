@@ -259,7 +259,12 @@ describe("GamePage unfouling phase", () => {
   it("finishes a side, shows a done side, and gives way to planning", async () => {
     const user = userEvent.setup();
     const game = fouledGame({ phase: "unfouling", unfouling_done: { P1: false, P2: true } });
-    const planning: Game = { ...game, phase: "planning", unfouling_done: { P1: true, P2: true } };
+    const planning: Game = {
+      ...game,
+      revision: 1,
+      phase: "planning",
+      unfouling_done: { P1: true, P2: true },
+    };
     mockedApi.getGame.mockResolvedValue(game);
     mockedApi.finishUnfouling.mockResolvedValue({ state: planning });
     renderGamePage();
@@ -336,7 +341,10 @@ describe("GamePage unfouling phase", () => {
       event_type: "unfouled",
       summary: "HMS Swift and FS Vengeur are no longer fouled",
     });
-    const after: Game = { ...makeGame({ turn_number: 2 }), event_log: [attemptEvent, unfouledEvent] };
+    const after: Game = {
+      ...makeGame({ turn_number: 2, revision: 1 }),
+      event_log: [attemptEvent, unfouledEvent],
+    };
     mockedApi.getGame.mockResolvedValue(game);
     mockedApi.attemptUnfouling.mockResolvedValue({ state: after, events: [attemptEvent, unfouledEvent] });
     renderGamePage();

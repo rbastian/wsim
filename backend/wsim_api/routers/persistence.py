@@ -111,6 +111,7 @@ async def load_game(game_id: str) -> LoadGameResponse:
 
     try:
         game = store._persistence.load_game(game_id)
+        game.revision += 1
         # Add to in-memory store using parent method to avoid re-saving
         GameStore.create_game(store, game)
         return LoadGameResponse(game_id=game_id, success=True)

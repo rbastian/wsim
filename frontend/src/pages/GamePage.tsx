@@ -18,6 +18,7 @@ import { fouledPartnerNames } from "../types/fouling";
 import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
+import { useGamePolling } from "../hooks/useGamePolling";
 
 // Why the game ended: the newest game_end event's summary, or else one line per struck ship
 function gameEndReasons(game: Game): string[] {
@@ -50,6 +51,9 @@ export function GamePage() {
   const { gameId } = useParams<{ gameId: string }>();
   const navigate = useNavigate();
   const [game, setGame] = useState<Game | null>(null);
+  // The game on screen and the game the route names, read by updates that arrive between renders
+  const gameRef = useRef<Game | null>(null);
+  const gameIdRef = useRef(gameId);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null);
@@ -132,27 +136,41 @@ export function GamePage() {
 
   // Fetch game state on mount
   useEffect(() => {
+    gameIdRef.current = gameId;
+    // The game on screen belongs to the old route; revisions of another game do not compare
+    gameRef.current = null;
     if (!gameId) {
       setError("No game ID provided");
       setLoading(false);
       return;
     }
 
+    // Set when a newer load replaces this one, so its late response is dropped
+    let superseded = false;
     const fetchGame = async () => {
       try {
         setLoading(true);
         setError(null);
         const gameData = await api.getGame(gameId);
+        if (superseded) return;
+        // A poll may already show this game at the same or a newer revision
+        const shown = gameRef.current;
+        if (shown && gameData.revision <= shown.revision) return;
+        gameRef.current = gameData;
         setGame(gameData);
       } catch (err) {
+        if (superseded) return;
         setError(err instanceof Error ? err.message : "Failed to load game");
         console.error("Failed to load game:", err);
       } finally {
-        setLoading(false);
+        if (!superseded) setLoading(false);
       }
     };
 
     fetchGame();
+    return () => {
+      superseded = true;
+    };
   }, [gameId]);
 
   // Update ship ready state when game state changes
@@ -256,7 +274,14 @@ export function GamePage() {
     }, 300);
   };
 
+  // Shows a game state from a poll or an action response, unless it is for another game or the
+  // screen already shows that revision of this game or a newer one
   const handleGameUpdate = (updatedGame: Game) => {
+    if (updatedGame.id !== gameIdRef.current) return;
+    const game = gameRef.current;
+    if (game && updatedGame.revision <= game.revision) return;
+    gameRef.current = updatedGame;
+
     // Phase, turn and game-end news is urgent and goes to the alert region.
     // Collect it into one message, because each announce call replaces the one before it.
     const urgent: string[] = [];
@@ -304,6 +329,17 @@ export function GamePage() {
     }
 
     setGame(updatedGame);
+  };
+
+  const { connectionLost, refetch } = useGamePolling(
+    gameId,
+    handleGameUpdate,
+    game !== null && !game.game_ended
+  );
+
+  // A refused action means the screen is out of date, so fetch the game at once
+  const handleActionError = (err: unknown) => {
+    if ((err as { status?: unknown } | null)?.status === 400) refetch();
   };
 
   const handleBroadsideSelected = useCallback(async (shipId: string, broadside: Broadside) => {
@@ -384,7 +420,28 @@ export function GamePage() {
       <SkipLinks />
 
       {/* Top HUD with wind rose, turn/phase indicator, and phase action button */}
-      <TopHUD game={game} onGameUpdate={handleGameUpdate} shipReadyState={shipReadyState} />
+      <TopHUD
+        game={game}
+        onGameUpdate={handleGameUpdate}
+        onActionError={handleActionError}
+        shipReadyState={shipReadyState}
+      />
+
+      {connectionLost && (
+        <div
+          role="status"
+          style={{
+            padding: '4px 12px',
+            backgroundColor: '#f2ebdc',
+            borderBottom: '1px solid #8b7355',
+            color: '#8a4f26',
+            fontSize: '12px',
+            textAlign: 'center',
+          }}
+        >
+          Connection lost, retrying
+        </div>
+      )}
 
       {/* Victory Banner */}
       {game.game_ended && (
@@ -503,7 +560,15 @@ export function GamePage() {
         <EventLog events={game.event_log} currentTurn={game.turn_number} />
       </div>
 
-      {showUnfouling && <UnfoulingPanel game={game} onGameUpdate={handleGameUpdate} />}
+      {showUnfouling && (
+        <UnfoulingPanel
+          // Each turn gets a fresh panel, which drops the error text of the last one
+          key={game.turn_number}
+          game={game}
+          onGameUpdate={handleGameUpdate}
+          onActionError={handleActionError}
+        />
+      )}
 
       {/* Ship Action Panel - slides in from right */}
       <ShipActionPanel
@@ -518,21 +583,25 @@ export function GamePage() {
         {/* Phase-specific controls */}
         {game.phase === 'planning' && selectedShip && !game.game_ended && (
           <PlanningControls
-            key={selectedShip.id}
+            // Each ship and turn gets fresh controls, which drops the draft and error text of the last
+            key={`${selectedShip.id}:${game.turn_number}`}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
+            onActionError={handleActionError}
             onPreviewPath={handlePreviewPath}
           />
         )}
 
         {game.phase === 'combat' && selectedShip && !game.game_ended && (
           <CombatControls
-            // A side that finishes firing gets fresh controls, which drops its selections and arc
-            key={`${selectedShip.id}:${game.combat_done[selectedShip.side]}`}
+            // A side that finishes firing, or a new turn, gets fresh controls, which drops the
+            // selections, the arc and the error text
+            key={`${selectedShip.id}:${game.turn_number}:${game.combat_done[selectedShip.side]}`}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}
+            onActionError={handleActionError}
             onBroadsideSelected={handleBroadsideSelected}
             onClearArc={handleClearArc}
             onTargetSelected={handleTargetSelected}
