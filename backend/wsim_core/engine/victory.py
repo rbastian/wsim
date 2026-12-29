@@ -32,7 +32,8 @@ class VictoryResult:
 def check_first_struck(game: Game) -> VictoryResult:
     """Check if any ship has struck.
 
-    Victory condition: First ship to strike loses.
+    Victory condition: First ship to strike loses. Fire within a combat phase is
+    simultaneous, so if ships of both sides struck, the game is a draw.
 
     Args:
         game: Current game state
@@ -44,6 +45,9 @@ def check_first_struck(game: Game) -> VictoryResult:
 
     if not struck_ships:
         return VictoryResult(game_ended=False)
+
+    if len({ship.side for ship in struck_ships}) > 1:
+        return VictoryResult(game_ended=True, winner=None, reason="Both sides struck: draw")
 
     # Find which side struck first
     struck_ship = struck_ships[0]
@@ -102,7 +106,8 @@ def check_score_after_turns(game: Game) -> VictoryResult:
 def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
     """Check if one side has two ships struck.
 
-    Victory condition: First side to lose two ships loses.
+    Victory condition: First side to lose two ships loses. If both sides reach two
+    in the same combat phase, the game is a draw.
 
     Args:
         game: Current game state
@@ -118,6 +123,13 @@ def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
     p2_struck_count = sum(1 for ship in p2_ships if ship.struck)
 
     # Check if either side has lost two ships
+    if p1_struck_count >= 2 and p2_struck_count >= 2:
+        return VictoryResult(
+            game_ended=True,
+            winner=None,
+            reason="Both sides lost two ships: draw",
+            details={"p1_struck": p1_struck_count, "p2_struck": p2_struck_count},
+        )
     if p1_struck_count >= 2:
         struck_ships = [ship.name for ship in p1_ships if ship.struck]
         return VictoryResult(

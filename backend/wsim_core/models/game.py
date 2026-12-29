@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from .common import GamePhase, WindDirection
+from .common import AimPoint, Broadside, GamePhase, WindDirection
 from .events import EventLogEntry
 from .orders import TurnOrders
 from .ship import Ship
@@ -16,6 +16,20 @@ class UnfoulingAttempt(BaseModel):
     ship_id: str = Field(description="Ship that attempted to unfoul")
     partner_ship_id: str = Field(description="Ship it tried to unfoul from")
     cut_rigging: bool = Field(description="Whether the ship cut a rigging box for +1")
+
+
+class PendingBroadside(BaseModel):
+    """A broadside fired this combat phase whose rolled damage lands when combat ends."""
+
+    firing_ship_id: str = Field(description="Ship that fired")
+    broadside: Broadside = Field(description="Broadside that fired (L or R)")
+    target_ship_id: str = Field(description="Ship fired at")
+    aim: AimPoint = Field(description="Aim point (hull or rigging)")
+    hits: int = Field(ge=0, description="Rolled hits on the hull or rigging")
+    crew_casualties: int = Field(ge=0, description="Rolled crew casualties")
+    gun_damage: int = Field(ge=0, description="Rolled gun damage")
+    range: int = Field(ge=0, description="Range in hexes")
+    range_bracket: str = Field(description="Range bracket (short/medium/long)")
 
 
 class Game(BaseModel):
@@ -51,6 +65,16 @@ class Game(BaseModel):
     )
     unfouling_attempts: list[UnfoulingAttempt] = Field(
         default_factory=list, description="Unfouling attempts made this turn"
+    )
+
+    # Combat Phase state for the current turn
+    pending_broadsides: list[PendingBroadside] = Field(
+        default_factory=list,
+        description="Broadsides fired this combat phase; their damage lands when combat ends",
+    )
+    combat_done: dict[str, bool] = Field(
+        default_factory=lambda: {"P1": False, "P2": False},
+        description="Whether each side (P1, P2) is done firing this turn",
     )
 
     # Event log

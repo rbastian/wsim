@@ -5,13 +5,16 @@ import pytest
 from wsim_core.engine.combat import (
     HitTables,
     apply_damage,
+    apply_pending_broadsides,
+    apply_summed_damage,
     can_fire_broadside,
     get_crew_quality_modifier,
     get_legal_targets,
     resolve_broadside_fire,
 )
 from wsim_core.engine.rng import SeededRNG
-from wsim_core.models.common import AimPoint, Broadside, Facing, LoadState, Side
+from wsim_core.models.common import AimPoint, Broadside, Facing, GamePhase, LoadState, Side
+from wsim_core.models.game import PendingBroadside
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
 
@@ -748,3 +751,119 @@ class TestApplyDamage:
         assert target_ship.crew >= 0
         assert target_ship.guns_L >= 0
         assert target_ship.guns_R >= 0
+
+
+def pending(
+    target_id: str,
+    aim: AimPoint,
+    hits: int,
+    crew_casualties: int = 0,
+    gun_damage: int = 0,
+    firing_ship_id: str = "test_firing",
+    broadside: Broadside = Broadside.L,
+) -> PendingBroadside:
+    """A pending broadside at target_id with the given rolled losses."""
+    return PendingBroadside(
+        firing_ship_id=firing_ship_id,
+        broadside=broadside,
+        target_ship_id=target_id,
+        aim=aim,
+        hits=hits,
+        crew_casualties=crew_casualties,
+        gun_damage=gun_damage,
+        range=2,
+        range_bracket="short",
+    )
+
+
+class TestApplySummedDamage:
+    """apply_summed_damage applies summed losses once with the apply_damage caps."""
+
+    def test_applies_each_loss_and_splits_guns(self, target_ship):
+        target_ship.guns_L = 6
+        target_ship.guns_R = 4
+
+        apply_summed_damage(
+            target_ship, hull_hits=3, rigging_hits=2, crew_casualties=1, gun_damage=5
+        )
+
+        assert (target_ship.hull, target_ship.rigging, target_ship.crew) == (9, 8, 9)
+        assert (target_ship.guns_L, target_ship.guns_R) == (3, 2)
+        assert target_ship.struck is False
+
+    def test_caps_at_zero_and_strikes_when_hull_reaches_zero(self, target_ship):
+        apply_summed_damage(
+            target_ship, hull_hits=20, rigging_hits=20, crew_casualties=20, gun_damage=50
+        )
+
+        assert (target_ship.hull, target_ship.rigging, target_ship.crew) == (0, 0, 0)
+        assert (target_ship.guns_L, target_ship.guns_R) == (0, 0)
+        assert target_ship.struck is True
+
+
+class TestApplyPendingBroadsides:
+    """apply_pending_broadsides sums the broadsides on each target and applies them once."""
+
+    def test_two_broadsides_on_one_target_are_summed_and_capped_once(
+        self, firing_ship, target_ship
+    ):
+        target_ship.hull = 5
+        ships = {firing_ship.id: firing_ship, target_ship.id: target_ship}
+        shots = [
+            pending(target_ship.id, AimPoint.HULL, hits=4, crew_casualties=2),
+            pending(target_ship.id, AimPoint.HULL, hits=3, crew_casualties=1),
+            pending(target_ship.id, AimPoint.RIGGING, hits=2, broadside=Broadside.R),
+        ]
+
+        updated, events = apply_pending_broadsides(ships, shots, turn=4)
+
+        target = updated[target_ship.id]
+        assert (target.hull, target.rigging, target.crew) == (0, 8, 7)
+        assert target.struck is True
+        assert target_ship.hull == 5  # the input ships are not changed
+        assert len(events) == 1
+        event = events[0]
+        assert event.event_type == "damage_applied"
+        assert event.phase == GamePhase.COMBAT
+        assert event.turn_number == 4
+        assert event.summary == "FS Target takes Hull -5, Rigging -2, Crew -3 (from HMS Test)"
+        metadata = event.metadata
+        assert (metadata["hull_lost"], metadata["rigging_lost"]) == (5, 2)
+        assert (metadata["crew_lost"], metadata["guns_lost"]) == (3, 0)
+        assert metadata["firing_ship_ids"] == ["test_firing"]
+        assert metadata["target_state_after"] == {
+            "hull": 0,
+            "rigging": 8,
+            "crew": 7,
+            "guns_L": 10,
+            "guns_R": 10,
+            "struck": True,
+        }
+
+    def test_each_target_gets_its_own_event_naming_its_firers_in_order(
+        self, firing_ship, target_ship
+    ):
+        other = firing_ship.model_copy(update={"id": "other", "name": "HMS Other"})
+        ships = {s.id: s for s in (firing_ship, other, target_ship)}
+        shots = [
+            pending(target_ship.id, AimPoint.HULL, hits=1, firing_ship_id="other"),
+            pending(target_ship.id, AimPoint.HULL, hits=2),
+            pending(firing_ship.id, AimPoint.HULL, hits=1, firing_ship_id=target_ship.id),
+        ]
+
+        updated, events = apply_pending_broadsides(ships, shots, turn=1)
+
+        assert [e.metadata["target_ship_id"] for e in events] == [target_ship.id, firing_ship.id]
+        assert events[0].metadata["firing_ship_ids"] == ["other", "test_firing"]
+        assert events[0].summary == "FS Target takes Hull -3 (from HMS Other, HMS Test)"
+        assert updated[firing_ship.id].hull == 11
+
+    def test_target_that_loses_nothing_logs_no_event(self, firing_ship, target_ship):
+        ships = {firing_ship.id: firing_ship, target_ship.id: target_ship}
+
+        updated, events = apply_pending_broadsides(
+            ships, [pending(target_ship.id, AimPoint.HULL, hits=0)], turn=1
+        )
+
+        assert events == []
+        assert updated[target_ship.id] == target_ship

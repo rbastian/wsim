@@ -9,8 +9,9 @@ from wsim_core.engine.arc import get_broadside_arc_hexes
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import (
     HitTables,
-    apply_damage,
+    apply_pending_broadsides,
     can_fire_broadside,
+    format_losses,
     get_legal_targets,
     resolve_broadside_fire,
 )
@@ -32,7 +33,7 @@ from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
 from wsim_core.engine.victory import check_victory_condition, create_victory_event
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
-from wsim_core.models.game import Game, UnfoulingAttempt
+from wsim_core.models.game import Game, PendingBroadside, UnfoulingAttempt
 from wsim_core.models.orders import ShipOrders, TurnOrders
 from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
@@ -459,7 +460,8 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     3. Detect and resolve collisions
     4. Roll on the Fouling Table for each collision
     5. Update drift tracking and apply drift; fouled groups drift together
-    6. Transition to COMBAT phase
+    6. Transition to COMBAT phase; a side with no unstruck ship is done firing,
+       and if both sides are, combat ends at once
 
     Args:
         game_id: The game identifier
@@ -601,13 +603,53 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
 
     # Update game state
     game.ships = drifted_ships
-    game.phase = GamePhase.COMBAT
     game.event_log.extend(all_events)
+    all_events.extend(_start_combat(game, turn))
 
     # Update game in store
     store.update_game(game)
 
     return ResolveMovementResponse(state=game, events=all_events)
+
+
+def _start_combat(game: Game, turn: int) -> list[EventLogEntry]:
+    """Move to COMBAT with no pending broadsides; return the events if combat ends at once.
+
+    A side with no ship that has not struck is done firing from the start. If both
+    sides are, combat ends at once.
+    """
+    game.phase = GamePhase.COMBAT
+    game.pending_broadsides = []
+    game.combat_done = {side: _side_all_struck(game, side) for side in ("P1", "P2")}
+    if all(game.combat_done.values()):
+        return _end_combat(game, turn)
+    return []
+
+
+def _end_combat(game: Game, turn: int) -> list[EventLogEntry]:
+    """End the combat phase once both sides are done firing.
+
+    In order: apply the pending broadsides' damage (which strikes ships whose hull
+    reaches 0), reload the broadsides of ships that have not struck, check victory,
+    and move to RELOAD. The events are added to the log and returned.
+    """
+    game.ships, events = apply_pending_broadsides(game.ships, game.pending_broadsides, turn)
+    game.pending_broadsides = []
+
+    for result in reload_all_ships(list(game.ships.values()), turn):
+        event = create_reload_event(result, turn, game.get_ship(result.ship_id).name)
+        if event is not None:
+            events.append(event)
+
+    victory_result = check_victory_condition(game)
+    if victory_result.game_ended:
+        game.game_ended = True
+        game.winner = victory_result.winner
+        events.append(create_victory_event(victory_result, turn, GamePhase.COMBAT))
+
+    game.phase = GamePhase.RELOAD
+    game.event_log.extend(events)
+    return events
 
 
 class FireBroadsideRequest(BaseModel):
@@ -622,7 +664,9 @@ class FireBroadsideRequest(BaseModel):
 class FireBroadsideResponse(BaseModel):
     """Response after firing a broadside."""
 
-    state: Game = Field(description="Updated game state with damage applied")
+    state: Game = Field(
+        description="Updated game state; the broadside's damage is pending until combat ends"
+    )
     events: list[EventLogEntry] = Field(description="Combat event log entries")
 
 
@@ -632,12 +676,14 @@ async def fire_broadside(
 ) -> FireBroadsideResponse:
     """Fire a ship's broadside at a target.
 
-    This endpoint implements player-driven combat with the closest-target rule:
-    1. Validates that the firing ship can fire (not struck, broadside loaded)
-    2. Validates that the target is legal (closest enemy in arc)
-    3. Resolves the broadside firing using hit tables
-    4. Applies damage to the target ship
-    5. Marks the broadside as empty (fired)
+    This endpoint implements player-driven combat with the closest-target rule.
+    Fire within a combat phase is simultaneous: the dice roll now, and the damage
+    lands when both sides are done firing (see combat/done).
+    1. Refuses fire once the game has ended or the firing ship's side is done
+    2. Validates that the firing ship can fire (not struck, broadside loaded)
+    3. Validates that the target is legal (closest enemy in arc)
+    4. Resolves the broadside firing using hit tables
+    5. Marks the broadside as empty (fired) and records the pending broadside
     6. Returns updated state and combat events
 
     Args:
@@ -646,7 +692,7 @@ async def fire_broadside(
         request: Firing request with ship, broadside, target, and aim
 
     Returns:
-        Updated game state with damage applied and combat events
+        Updated game state with the broadside pending and combat events
 
     Raises:
         HTTPException: If validation fails or firing is not legal
@@ -671,11 +717,18 @@ async def fire_broadside(
             detail=f"Cannot fire in phase {game.phase.value}",
         )
 
+    if game.game_ended:
+        raise HTTPException(status_code=400, detail="The game has ended")
+
     # Get firing ship
     try:
         firing_ship = game.get_ship(request.ship_id)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=f"Ship '{request.ship_id}' not found") from e
+
+    side = firing_ship.side.value
+    if game.combat_done[side]:
+        raise HTTPException(status_code=400, detail=f"{side} is done firing")
 
     # Parse broadside and aim
     broadside = Broadside.L if request.broadside == "L" else Broadside.R
@@ -761,16 +814,26 @@ async def fire_broadside(
         initial_crew=initial_crew,
     )
 
-    # Apply damage to target ship, recording what it actually lost
-    before = target_ship.model_copy()
-    apply_damage(target_ship, hit_result, aim, broadside)
-    losses = {
-        "Hull": before.hull - target_ship.hull,
-        "Rigging": before.rigging - target_ship.rigging,
-        "Crew": before.crew - target_ship.crew,
-        "Guns": (before.guns_L + before.guns_R) - (target_ship.guns_L + target_ship.guns_R),
-    }
-    loss_text = ", ".join(f"{name} -{lost}" for name, lost in losses.items() if lost) or "no damage"
+    # The damage lands when combat ends; record it as pending
+    game.pending_broadsides.append(
+        PendingBroadside(
+            firing_ship_id=firing_ship.id,
+            broadside=broadside,
+            target_ship_id=target_ship.id,
+            aim=aim,
+            hits=hit_result.hits,
+            crew_casualties=hit_result.crew_casualties,
+            gun_damage=hit_result.gun_damage,
+            range=hit_result.range,
+            range_bracket=hit_result.range_bracket,
+        )
+    )
+    loss_text = format_losses(
+        hull=hit_result.hits if aim == AimPoint.HULL else 0,
+        rigging=hit_result.hits if aim == AimPoint.RIGGING else 0,
+        crew=hit_result.crew_casualties,
+        guns=hit_result.gun_damage,
+    )
 
     # Mark broadside as fired (empty)
     if broadside == Broadside.L:
@@ -785,7 +848,7 @@ async def fire_broadside(
         event_type="broadside_fire",
         summary=(
             f"{firing_ship.name} fired {request.broadside} broadside at {target_ship.name} "
-            f"(aimed at {aim.value}): {loss_text}"
+            f"(aimed at {aim.value}): {loss_text} at end of combat"
         ),
         metadata={
             "firing_ship_id": firing_ship.id,
@@ -799,38 +862,71 @@ async def fire_broadside(
             "hits": hit_result.hits,
             "crew_casualties": hit_result.crew_casualties,
             "gun_damage": hit_result.gun_damage,
-            "hull_lost": losses["Hull"],
-            "rigging_lost": losses["Rigging"],
-            "crew_lost": losses["Crew"],
-            "guns_lost": losses["Guns"],
+            "pending": True,
             "die_rolls": hit_result.die_rolls,
             "modifiers": hit_result.modifiers_applied,
-            "target_state_after": {
-                "hull": target_ship.hull,
-                "rigging": target_ship.rigging,
-                "crew": target_ship.crew,
-                "guns_L": target_ship.guns_L,
-                "guns_R": target_ship.guns_R,
-                "struck": target_ship.struck,
-            },
         },
     )
 
     # Update game state
     game.event_log.append(event)
 
-    # Check victory condition after combat
-    victory_result = check_victory_condition(game)
-    if victory_result.game_ended:
-        game.game_ended = True
-        game.winner = victory_result.winner
-        victory_event = create_victory_event(victory_result, turn, game.phase)
-        game.event_log.append(victory_event)
-
     # Update game in store
     store.update_game(game)
 
     return FireBroadsideResponse(state=game, events=[event])
+
+
+class CombatDoneRequest(BaseModel):
+    """Request to end a side's firing for this combat phase."""
+
+    side: str = Field(description="Player side (P1 or P2)", pattern="^(P1|P2)$")
+
+
+class CombatDoneResponse(BaseModel):
+    """Response after a side is done firing."""
+
+    state: Game = Field(description="Updated game state")
+    events: list[EventLogEntry] = Field(
+        description="End-of-combat events when both sides are done, else empty"
+    )
+
+
+@router.post("/{game_id}/turns/{turn}/combat/done", response_model=CombatDoneResponse)
+async def combat_done(game_id: str, turn: int, request: CombatDoneRequest) -> CombatDoneResponse:
+    """Mark a side done firing; when both sides are done, end combat.
+
+    Ending combat applies the pending damage, reloads, checks victory and moves to
+    RELOAD. Marking a side done twice is accepted and changes nothing.
+
+    Raises:
+        HTTPException: 404 for an unknown game; 400 for a turn mismatch or a
+            phase other than COMBAT
+    """
+    store = get_game_store()
+    game = store.get_game(game_id)
+
+    if game is None:
+        raise HTTPException(status_code=404, detail=f"Game '{game_id}' not found")
+
+    if turn != game.turn_number:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Turn mismatch: expected {game.turn_number}, got {turn}",
+        )
+
+    if game.phase != GamePhase.COMBAT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot finish firing in phase {game.phase.value}",
+        )
+
+    game.combat_done[request.side] = True
+    events = _end_combat(game, turn) if all(game.combat_done.values()) else []
+
+    store.update_game(game)
+
+    return CombatDoneResponse(state=game, events=events)
 
 
 class BroadsideArcRequest(BaseModel):
@@ -958,14 +1054,12 @@ class ResolveReloadResponse(BaseModel):
 
 @router.post("/{game_id}/turns/{turn}/resolve/reload", response_model=ResolveReloadResponse)
 async def resolve_reload(game_id: str, turn: int) -> ResolveReloadResponse:
-    """Reload all fired broadsides.
+    """End combat; kept for compatibility with combat/done.
 
-    This endpoint implements the reload phase:
-    1. Reloads all empty broadsides on ships that can reload (not struck)
-    2. Creates an event log entry for each ship that reloaded something;
-       no event is logged when nothing reloads
-    3. Transitions game phase to RELOAD
-    4. Returns updated game state and reload events
+    Refused unless both sides are done firing. It then ends combat as combat/done
+    does: applies the pending damage, reloads all empty broadsides on ships that
+    have not struck (logging an event for each ship that reloaded something),
+    checks victory and transitions to RELOAD.
 
     Args:
         game_id: The game identifier
@@ -997,30 +1091,10 @@ async def resolve_reload(game_id: str, turn: int) -> ResolveReloadResponse:
             detail=f"Cannot reload in phase {game.phase.value}",
         )
 
-    # Reload all ships
-    ships_list = list(game.ships.values())
-    reload_results = reload_all_ships(ships_list, turn)
+    if not all(game.combat_done.values()):
+        raise HTTPException(status_code=400, detail="Both sides must be done firing")
 
-    # Create reload events
-    reload_events: list[EventLogEntry] = []
-    for result in reload_results:
-        ship = game.get_ship(result.ship_id)
-        event = create_reload_event(result, turn, ship.name)
-        if event is not None:
-            reload_events.append(event)
-
-    # Update game state
-    game.phase = GamePhase.RELOAD
-    game.event_log.extend(reload_events)
-
-    # Check victory condition after reload (e.g., turn limit)
-    victory_result = check_victory_condition(game)
-    if victory_result.game_ended:
-        game.game_ended = True
-        game.winner = victory_result.winner
-        victory_event = create_victory_event(victory_result, turn, game.phase)
-        game.event_log.append(victory_event)
-        reload_events.append(victory_event)
+    reload_events = _end_combat(game, turn)
 
     # Update game in store
     store.update_game(game)
@@ -1041,7 +1115,7 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
     This endpoint implements turn advancement:
     1. Validates that the current turn is complete (in RELOAD phase)
     2. Increments the turn number
-    3. Clears orders and the unfouling state for both players
+    3. Clears orders and the unfouling and combat state for both players
     4. Transitions to UNFOULING phase when a fouled pair exists, else PLANNING
     5. Returns updated game state ready for next turn
 
@@ -1090,6 +1164,8 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
     game.p2_orders = None
     game.unfouling_done = {"P1": False, "P2": False}
     game.unfouling_attempts = []
+    game.combat_done = {"P1": False, "P2": False}
+    game.pending_broadsides = []
     auto_submit_struck_sides(game)
 
     if any(ship.fouled for ship in game.ships.values()):

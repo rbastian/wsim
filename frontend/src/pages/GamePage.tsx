@@ -290,11 +290,15 @@ export function GamePage() {
     }
 
     // Announce the newest event politely after movement resolves or a broadside fires,
-    // and an unfouling attempt's own summary rather than the 'unfouled' event after it
+    // an unfouling attempt's own summary rather than the 'unfouled' event after it,
+    // and the damage each ship takes when combat ends
     const newEvents = game ? updatedGame.event_log.slice(game.event_log.length) : [];
     const attempt = [...newEvents].reverse().find((e) => e.event_type === "unfouling_attempt");
+    const damage = newEvents.filter((e) => e.event_type === "damage_applied");
     if (attempt) {
       announce(attempt.summary, "polite");
+    } else if (damage.length > 0) {
+      announce(damage.map((e) => e.summary).join(" "), "polite");
     } else if (newEvents.some((e) => e.phase === "movement" || e.event_type === "broadside_fire")) {
       announce(newEvents[newEvents.length - 1].summary, "polite");
     }
@@ -524,7 +528,8 @@ export function GamePage() {
 
         {game.phase === 'combat' && selectedShip && !game.game_ended && (
           <CombatControls
-            key={selectedShip.id}
+            // A side that finishes firing gets fresh controls, which drops its selections and arc
+            key={`${selectedShip.id}:${game.combat_done[selectedShip.side]}`}
             ship={selectedShip}
             game={game}
             onGameUpdate={handleGameUpdate}

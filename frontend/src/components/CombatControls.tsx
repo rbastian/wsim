@@ -59,6 +59,9 @@ export function CombatControls({
     onClearArc();
   }, [ship.id, onClearArc]);
 
+  // Clear the arc when these controls unmount, for example when combat ends
+  useEffect(() => onClearArc, [onClearArc]);
+
   // Update arc visualization when broadside is selected
   useEffect(() => {
     if (selectedBroadside) {
@@ -113,6 +116,9 @@ export function CombatControls({
       setFiring(false);
     }
   };
+
+  // A side that is done firing cannot fire again this combat phase
+  const sideDone = game.combat_done[ship.side];
 
   // Check if ship has any loaded broadsides
   const hasLoadedBroadsides =
@@ -175,11 +181,20 @@ export function CombatControls({
         Combat Actions
       </h3>
 
+      {sideDone && (
+        <p
+          id="combat-done-reason"
+          style={{ margin: "0 0 12px 0", fontSize: "13px", color: "#5a4a3a", fontStyle: "italic" }}
+        >
+          {ship.side} is done firing
+        </p>
+      )}
+
       {/* Broadside Selector */}
       <div
         role="radiogroup"
         aria-label="Select broadside"
-        style={{ display: "flex", gap: "12px", marginBottom: "16px" }}
+        style={{ display: "flex", gap: "12px", marginBottom: "16px", opacity: sideDone ? 0.4 : 1 }}
       >
         {/* Port (L) */}
         <button
@@ -190,7 +205,8 @@ export function CombatControls({
             isBroadsideLoaded(ship, "L") ? "Loaded" : "Empty"
           }`}
           onClick={() => handleBroadsideSelect("L")}
-          disabled={!isBroadsideLoaded(ship, "L")}
+          disabled={sideDone || !isBroadsideLoaded(ship, "L")}
+          aria-describedby={sideDone ? "combat-done-reason" : undefined}
           style={{
             flex: 1,
             padding: "16px",
@@ -278,7 +294,8 @@ export function CombatControls({
             isBroadsideLoaded(ship, "R") ? "Loaded" : "Empty"
           }`}
           onClick={() => handleBroadsideSelect("R")}
-          disabled={!isBroadsideLoaded(ship, "R")}
+          disabled={sideDone || !isBroadsideLoaded(ship, "R")}
+          aria-describedby={sideDone ? "combat-done-reason" : undefined}
           style={{
             flex: 1,
             padding: "16px",
@@ -590,7 +607,7 @@ export function CombatControls({
       {selectedBroadside && selectedTarget && (
         <button
           onClick={handleFire}
-          disabled={firing}
+          disabled={firing || sideDone}
           className="fire-button"
           aria-label={`Fire ${selectedBroadside === "L" ? "port" : "starboard"} broadside at ${game.ships[selectedTarget]?.name}, aiming at ${selectedAim}`}
           style={{

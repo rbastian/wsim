@@ -350,3 +350,18 @@ def test_load_game_with_old_eight_way_direction_fails(temp_save_dir, sample_game
     message = str(exc_info.value)
     assert ".".join(path) in message
     assert f"'{bad_value}'" in message
+
+
+def test_load_game_without_simultaneous_fire_fields_uses_defaults(temp_save_dir, sample_game):
+    """A game saved before pending_broadsides and combat_done loads with their defaults."""
+    persistence = GamePersistence(temp_save_dir)
+    file_path = persistence.save_game(sample_game)
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+    del data["pending_broadsides"]
+    del data["combat_done"]
+    file_path.write_text(json.dumps(data), encoding="utf-8")
+
+    loaded_game = persistence.load_game(sample_game.id)
+
+    assert loaded_game.pending_broadsides == []
+    assert loaded_game.combat_done == {"P1": False, "P2": False}

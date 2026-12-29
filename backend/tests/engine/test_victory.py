@@ -539,3 +539,31 @@ def test_victory_with_zero_hull_ships(base_game):
     assert result.winner == "P2"
     assert result.details["p1_hull"] == 0
     assert result.details["p2_hull"] == 5
+
+
+def test_check_first_struck_both_sides_struck_is_a_draw(base_game):
+    """Ships of both sides striking in one combat phase end the game as a draw."""
+    base_game.ships["ship1"].struck = True
+    base_game.ships["ship2"].struck = True
+
+    result = check_first_struck(base_game)
+
+    assert result.game_ended is True
+    assert result.winner is None
+    assert result.reason == "Both sides struck: draw"
+
+
+def test_check_first_side_struck_two_ships_both_sides_is_a_draw(base_game):
+    """Both sides reaching two struck ships in one combat phase is a draw."""
+    for ship_id, side in (("ship3", "P1"), ("ship4", "P2")):
+        base_game.ships[ship_id] = base_game.ships["ship1"].model_copy(
+            update={"id": ship_id, "side": side}
+        )
+    for ship in base_game.ships.values():
+        ship.struck = True
+
+    result = check_first_side_struck_two_ships(base_game)
+
+    assert result.game_ended is True
+    assert result.winner is None
+    assert result.reason == "Both sides lost two ships: draw"

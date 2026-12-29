@@ -69,6 +69,8 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     p2_orders: null,
     unfouling_done: { P1: false, P2: false },
     unfouling_attempts: [],
+    pending_broadsides: [],
+    combat_done: { P1: false, P2: false },
     event_log: [],
     turn_limit: null,
     victory_condition: "first_struck",
