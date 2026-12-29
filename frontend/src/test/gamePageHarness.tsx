@@ -69,7 +69,8 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     phase: "planning",
     map_width: 10,
     map_height: 8,
-    wind_direction: "N",
+    // Wind from SE: p1 (facing N) is in attitude A with 4 factors, p2 (facing S) in C with 1
+    wind_direction: "SE",
     ships: { [p1.id]: p1, [p2.id]: p2 },
     p1_orders: null,
     p2_orders: null,

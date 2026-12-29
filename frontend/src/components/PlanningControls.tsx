@@ -4,6 +4,7 @@
 import { useState, useEffect } from "react";
 import type { Game, Ship, ShipOrders } from "../types/game";
 import { api } from "../api/client";
+import { attitudeAllowance, validateWindMovement, windAttitude } from "../utils/windMovement";
 
 interface PlanningControlsProps {
   ship: Ship;
@@ -16,7 +17,7 @@ interface PlanningControlsProps {
 
 // Movement validation based on backend parser
 // Valid: '0' (no movement), 'L'/'R' (turns), digits 1-9 (forward movement)
-// Examples: 'L1R1', '0', 'LLR2', '3'
+// Examples: 'L1R1', '0', '2'
 function validateMovementSyntax(movement: string): { valid: boolean; error?: string } {
   if (!movement || movement.trim() === "") {
     return { valid: false, error: "Movement cannot be empty" };
@@ -38,6 +39,18 @@ function validateMovementSyntax(movement: string): { valid: boolean; error?: str
   }
 
   return { valid: true };
+}
+
+// The syntax check, then the wind rules
+function validateMovement(
+  movement: string,
+  ship: Pick<Ship, "facing" | "battle_sail_speed">,
+  windDirection: Game["wind_direction"]
+): { valid: boolean; error?: string } {
+  const syntax = validateMovementSyntax(movement);
+  if (!syntax.valid) return syntax;
+  const windError = validateWindMovement(movement, ship, windDirection);
+  return windError ? { valid: false, error: windError } : { valid: true };
 }
 
 export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPreviewPath }: PlanningControlsProps) {
@@ -75,13 +88,21 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
   // reset the draft only when this ship's submitted order really changes (GamePage remounts these
   // controls for each ship and turn)
   const submittedMovement = playerOrdersData?.orders.find(o => o.ship_id === ship.id)?.movement_string;
+  const { facing, battle_sail_speed } = ship;
+  const windDirection = game.wind_direction;
   useEffect(() => {
     if (submittedMovement !== undefined && !fouled) {
       setMovement(submittedMovement);
-      const validation = validateMovementSyntax(submittedMovement);
+      const validation = validateMovement(submittedMovement, { facing, battle_sail_speed }, windDirection);
       setIsValid(validation.valid);
     }
-  }, [submittedMovement, fouled]);
+  }, [submittedMovement, fouled, facing, battle_sail_speed, windDirection]);
+
+  // Preview a legal order; clear the preview of a rejected one
+  const previewOrder = (valid: boolean, value: string) => {
+    if (valid) onPreviewPath?.(ship.id, value);
+    else onPreviewPath?.(null, "");
+  };
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
@@ -94,7 +115,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         onPreviewPath(null, "");
       }
     } else {
-      const validation = validateMovementSyntax(value);
+      const validation = validateMovement(value, ship, windDirection);
       setIsValid(validation.valid);
       if (!validation.valid && validation.error) {
         setValidationError(validation.error);
@@ -102,10 +123,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         setValidationError(null);
       }
 
-      // Update preview
-      if (onPreviewPath && validation.valid) {
-        onPreviewPath(ship.id, value);
-      }
+      previewOrder(validation.valid, value);
     }
   };
 
@@ -174,6 +192,9 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
     }
   };
 
+  const attitude = windAttitude(facing, windDirection);
+  const allowance = attitudeAllowance(attitude, battle_sail_speed);
+
   const canSubmit = isValid && !isReady && !submitting;
   const canMarkReady = hasSubmittedOrders && allShipsHaveOrders && !isReady && !markingReady;
 
@@ -218,15 +239,22 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         <span style={{ fontWeight: 700 }}>{ship.battle_sail_speed}</span>
       </div>
 
+      {/* Wind attitude and the movement allowance it gives this turn */}
+      {!fouled && !ship.struck && (
+        <div style={{ fontSize: "12px", color: "#5a4a3a", marginBottom: "12px", fontWeight: 700 }}>
+          {`Attitude ${attitude}: ${allowance} movement ${allowance === 1 ? "factor" : "factors"}`}
+        </div>
+      )}
+
       {/* Movement input */}
       <input
         type="text"
         value={movement}
         onChange={(e) => handleMovementChange(e.target.value)}
-        onFocus={() => onPreviewPath && onPreviewPath(ship.id, movement)}
+        onFocus={() => previewOrder(isValid, movement)}
         onBlur={() => onPreviewPath && onPreviewPath(null, "")}
         disabled={isReady || fouled}
-        placeholder="e.g., L1R1, 0, LLR2"
+        placeholder="e.g., L1R1, 0, 2"
         aria-label="Movement orders input"
         aria-describedby={fouled ? "movement-fouled movement-help" : "movement-help movement-validation"}
         aria-invalid={!!validationError}
@@ -307,6 +335,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         <div>• 0 = No movement</div>
         <div>• L = Turn left, R = Turn right</div>
         <div>• 1-9 = Move forward (hexes)</div>
+        <div>Each hex and each turn costs 1; one turn per hex; turning into the wind stops the ship.</div>
       </div>
 
       {/* Error message */}
