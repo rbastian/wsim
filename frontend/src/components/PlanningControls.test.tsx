@@ -54,10 +54,8 @@ describe("PlanningControls movement draft", () => {
     });
   }
 
-  function renderControls(game: ReturnType<typeof makeGame>) {
-    return render(
-      <PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />
-    );
+  function controls(game: ReturnType<typeof makeGame>) {
+    return <PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />;
   }
 
   function input() {
@@ -66,25 +64,23 @@ describe("PlanningControls movement draft", () => {
 
   it("keeps a typed draft when a poll returns the same submitted orders", async () => {
     const user = userEvent.setup();
-    const { rerender } = renderControls(withP1Order("2", 1));
+    const { rerender } = render(controls(withP1Order("2", 1)));
     expect(input()).toHaveValue("2");
 
     await user.clear(input());
     await user.type(input(), "L1");
-    const polled = withP1Order("2", 2);
-    rerender(<PlanningControls ship={polled.ships.p1_frigate} game={polled} onGameUpdate={() => {}} />);
+    rerender(controls(withP1Order("2", 2)));
 
     expect(input()).toHaveValue("L1");
   });
 
   it("shows the submitted order when that ship's order changes", async () => {
     const user = userEvent.setup();
-    const { rerender } = renderControls(withP1Order("2", 1));
+    const { rerender } = render(controls(withP1Order("2", 1)));
 
     await user.clear(input());
     await user.type(input(), "L1");
-    const polled = withP1Order("R3", 2);
-    rerender(<PlanningControls ship={polled.ships.p1_frigate} game={polled} onGameUpdate={() => {}} />);
+    rerender(controls(withP1Order("R3", 2)));
 
     expect(input()).toHaveValue("R3");
   });

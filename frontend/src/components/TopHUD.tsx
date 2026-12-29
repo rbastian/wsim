@@ -95,7 +95,13 @@ export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState }: To
 
       {/* Right: Phase Action Button */}
       <div style={{ flex: '0 0 auto' }}>
-        <PhaseActionButton game={game} onGameUpdate={onGameUpdate} onActionError={onActionError} />
+        <PhaseActionButton
+          // A new turn or phase gets a fresh button, which drops the error text of the last one
+          key={`${game.turn_number}:${game.phase}`}
+          game={game}
+          onGameUpdate={onGameUpdate}
+          onActionError={onActionError}
+        />
       </div>
     </div>
   );

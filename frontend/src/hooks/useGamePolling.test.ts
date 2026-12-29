@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { api } from "../api/client";
 import { makeGame } from "../test/gamePageHarness";
+import { advance, setUpPolling, setVisibility } from "../test/pollingHarness";
 import type { Game } from "../types/game";
 import { POLL_FAILURES_BEFORE_NOTICE, POLL_INTERVAL_MS, useGamePolling } from "./useGamePolling";
 
@@ -9,17 +10,6 @@ vi.mock("../api/client");
 
 const mockedApi = vi.mocked(api);
 
-let visibility: DocumentVisibilityState = "visible";
-
-function setVisibility(state: DocumentVisibilityState) {
-  visibility = state;
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
-// Runs due timers and lets the resulting promises settle
-async function advance(ms: number) {
-  await act(() => vi.advanceTimersByTimeAsync(ms));
-}
 
 function renderPolling(active = true, onState: (game: Game) => void = vi.fn()) {
   return renderHook(
@@ -31,12 +21,7 @@ function renderPolling(active = true, onState: (game: Game) => void = vi.fn()) {
 describe("useGamePolling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
-    visibility = "visible";
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => visibility,
-    });
+    setUpPolling();
     mockedApi.getGame.mockResolvedValue(makeGame());
   });
 

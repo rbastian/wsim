@@ -13,12 +13,7 @@ interface PhaseActionButtonProps {
 
 export function PhaseActionButton({ game, onGameUpdate, onActionError }: PhaseActionButtonProps) {
   const [loading, setLoading] = useState(false);
-  // An error belongs to the turn and phase it happened in, and is hidden once either changes
-  const stage = `${game.turn_number}:${game.phase}`;
-  const [failure, setFailure] = useState<{ message: string; stage: string } | null>(null);
-  const error = failure?.stage === stage ? failure.message : null;
-  const setError = (message: string | null) =>
-    setFailure(message === null ? null : { message, stage });
+  const [error, setError] = useState<string | null>(null);
 
   // No phase to advance once the game has ended
   if (game.game_ended) {

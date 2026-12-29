@@ -5,6 +5,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { api } from "../api/client";
 import { POLL_INTERVAL_MS } from "../hooks/useGamePolling";
 import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
+import { advance, setUpPolling, setVisibility } from "../test/pollingHarness";
 import type { Game } from "../types/game";
 
 vi.mock("../api/client");
@@ -15,17 +16,6 @@ const CONNECTION_LOST = "Connection lost, retrying";
 const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
 const REFUSED = "Cannot resolve movement in phase combat";
 
-let visibility: DocumentVisibilityState = "visible";
-
-function setVisibility(state: DocumentVisibilityState) {
-  visibility = state;
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
-// Runs due timers and lets the resulting promises settle
-async function advance(ms: number) {
-  await act(() => vi.advanceTimersByTimeAsync(ms));
-}
 
 // Both sides ready in planning, so Resolve Movement is enabled
 function readyGame(overrides: Partial<Game> = {}): Game {
@@ -62,12 +52,7 @@ async function loadPage(initial: Game) {
 describe("GamePage polling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
-    visibility = "visible";
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => visibility,
-    });
+    setUpPolling();
   });
 
   afterEach(() => {
@@ -120,11 +105,10 @@ describe("GamePage polling", () => {
     fireEvent.click(resolveButton()!);
 
     // A poll brings revision 2 while the action is in flight; its late response is revision 1
-    // (the button reads "Advancing..." in the reload phase until the action settles)
     const polled = makeGame({ revision: 2, phase: "reload" });
     mockedApi.getGame.mockResolvedValue(polled);
     await advance(POLL_INTERVAL_MS);
-    expect(screen.getByRole("button", { name: /advancing/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /advance to turn 2/i })).toBeInTheDocument();
 
     await act(async () => respond(combatGame(1)));
     await advance(0);
