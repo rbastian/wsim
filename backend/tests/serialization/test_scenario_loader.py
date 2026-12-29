@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from wsim_core.engine.movement_executor import calculate_stern_from_bow
+from wsim_core.engine.movement_executor import calculate_stern_from_bow, turn_left, turn_right
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.serialization.scenario_loader import (
@@ -646,3 +646,36 @@ def test_every_starting_stern_is_on_the_ship_axis(scenario_path):
     assert game.ships
     for ship in game.ships.values():
         assert ship.stern_hex == calculate_stern_from_bow(ship.bow_hex, ship.facing), ship.id
+
+
+@pytest.mark.parametrize(
+    ("file_name", "wind", "facings"),
+    [
+        (
+            "mvp_frigate_duel_v1.json",
+            "SW",
+            {"p1_frigate_1": "SE", "p2_frigate_1": "N"},
+        ),
+        (
+            "mvp_two_ship_line_battle_v1.json",
+            "N",
+            {"p1_frigate_1": "SE", "p1_brig_1": "SE", "p2_frigate_1": "SW", "p2_brig_1": "SW"},
+        ),
+        (
+            "mvp_crossing_paths_v1.json",
+            "N",
+            {"p1_sloop_1": "SE", "p1_sloop_2": "SE", "p2_sloop_1": "SW", "p2_sloop_2": "SW"},
+        ),
+    ],
+)
+def test_scenarios_start_every_ship_in_attitude_a(file_name, wind, facings):
+    """Every ship starts two facing steps (120 degrees) from the wind: attitude A."""
+    scenario = load_scenario_from_file(SCENARIOS_DIR / file_name)
+
+    assert scenario.wind.direction == WindDirection(wind)
+    assert {ship.id: ship.start.facing.value for ship in scenario.ships} == facings
+
+    from_wind = Facing(scenario.wind.direction.value)
+    attitude_a = {turn_left(turn_left(from_wind)), turn_right(turn_right(from_wind))}
+    for ship in scenario.ships:
+        assert ship.start.facing in attitude_a, ship.id
