@@ -66,9 +66,10 @@ class Ship(BaseModel):
     def _default_maxima_to_current(cls, data: Any) -> Any:
         """Fill a missing track max with the current value (older saves, tests)."""
         if isinstance(data, dict):
+            data = dict(data)
             for track in ("hull", "rigging", "crew", "marines"):
-                if f"{track}_max" not in data and track in data:
-                    data = {**data, f"{track}_max": data[track]}
+                if track in data:
+                    data.setdefault(f"{track}_max", data[track])
         return data
 
     @computed_field

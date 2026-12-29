@@ -233,31 +233,9 @@ def test_fouled_with_turn_must_be_positive() -> None:
         make_ship(fouled_with={"other": 0})
 
 
-def _ship_data(**overrides: object) -> dict[str, object]:
-    data: dict[str, object] = {
-        "id": "max_ship",
-        "name": "HMS Max",
-        "side": "P1",
-        "bow_hex": {"col": 5, "row": 10},
-        "stern_hex": {"col": 4, "row": 10},
-        "facing": "SE",
-        "battle_sail_speed": 4,
-        "guns_L": 10,
-        "guns_R": 10,
-        "hull": 9,
-        "rigging": 8,
-        "crew": 7,
-        "marines": 1,
-        "load_L": "R",
-        "load_R": "R",
-    }
-    data.update(overrides)
-    return data
-
-
 def test_ship_missing_maxima_default_to_current_values() -> None:
     """A saved ship without max fields loads with each max equal to the current value."""
-    ship = Ship.model_validate(_ship_data())
+    ship = make_ship(hull=9, rigging=8, crew=7, marines=1)
 
     assert ship.hull_max == 9
     assert ship.rigging_max == 8
@@ -267,7 +245,16 @@ def test_ship_missing_maxima_default_to_current_values() -> None:
 
 def test_ship_keeps_given_maxima() -> None:
     """Explicit maxima are kept, and a current value may sit below its max."""
-    ship = Ship.model_validate(_ship_data(hull_max=12, rigging_max=10, crew_max=10, marines_max=2))
+    ship = make_ship(
+        hull=9,
+        rigging=8,
+        crew=7,
+        marines=1,
+        hull_max=12,
+        rigging_max=10,
+        crew_max=10,
+        marines_max=2,
+    )
 
     assert (ship.hull, ship.hull_max) == (9, 12)
     assert (ship.rigging, ship.rigging_max) == (8, 10)
@@ -278,4 +265,4 @@ def test_ship_keeps_given_maxima() -> None:
 def test_ship_rejects_negative_maxima() -> None:
     """Maxima must be zero or more."""
     with pytest.raises(ValidationError):
-        Ship.model_validate(_ship_data(hull_max=-1))
+        make_ship(hull_max=-1)
