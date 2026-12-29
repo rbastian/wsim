@@ -6,6 +6,45 @@
 /* Large Desktop: 1440px+ */
 /* Default layout as described */
 
+/* Damage tracks: one box per starting point, an X in each box for a point lost.
+   The border (#5a4a3a) and the X (#8b1a1a) are at least 3:1 against the box fill (#f4ecd8). */
+.damage-track-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #4a3a2a;
+}
+
+.damage-track-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.damage-box {
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  background-color: #f4ecd8;
+  border: 1px solid #5a4a3a;
+  border-radius: 2px;
+}
+
+.damage-box svg {
+  display: block;
+  stroke: #8b1a1a;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.damage-track-none {
+  font-size: 12px;
+  font-style: italic;
+  color: #4a3a2a;
+}
+
 /* Desktop: 1024px - 1439px */
 @media (max-width: 1439px) {
   .ship-action-panel {
@@ -120,10 +159,6 @@
   }
 
   /* Simplify damage tracks on mobile */
-  .damage-track-bar {
-    height: 20px !important;
-  }
-
   .damage-track-label {
     font-size: 11px !important;
   }

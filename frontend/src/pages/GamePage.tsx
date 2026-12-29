@@ -237,7 +237,7 @@ export function GamePage() {
       const ship = game.ships[shipId];
       if (ship) {
         announce(
-          `Selected ${ship.name}, ${ship.side}. Hull ${ship.hull}, Rigging ${ship.rigging}, Crew ${ship.crew}.`,
+          `Selected ${ship.name}, ${ship.side}. Hull ${ship.hull} of ${ship.hull_max}, Rigging ${ship.rigging} of ${ship.rigging_max}, Crew ${ship.crew} of ${ship.crew_max}, Marines ${ship.marines} of ${ship.marines_max}.`,
           "polite"
         );
       }

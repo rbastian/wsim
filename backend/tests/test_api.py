@@ -135,3 +135,15 @@ def test_delete_game_not_found() -> None:
     """Test deleting non-existent game."""
     response = client.delete("/games/nonexistent-game-id")
     assert response.status_code == 404
+
+
+def test_create_game_returns_track_maxima() -> None:
+    """Each frigate's track maxima come from the scenario's starting values."""
+    response = client.post("/games", json={"scenario_id": "mvp_frigate_duel_v1"})
+    assert response.status_code == 201
+
+    for ship in response.json()["state"]["ships"].values():
+        assert ship["hull_max"] == 12
+        assert ship["rigging_max"] == 10
+        assert ship["crew_max"] == 10
+        assert ship["marines_max"] == 2

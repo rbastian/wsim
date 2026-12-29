@@ -800,6 +800,25 @@ class TestApplySummedDamage:
         assert (target_ship.guns_L, target_ship.guns_R) == (0, 0)
         assert target_ship.struck is True
 
+    def test_damage_leaves_track_maxima_unchanged(self, target_ship):
+        maxima = (
+            target_ship.hull_max,
+            target_ship.rigging_max,
+            target_ship.crew_max,
+            target_ship.marines_max,
+        )
+
+        apply_summed_damage(
+            target_ship, hull_hits=3, rigging_hits=2, crew_casualties=1, gun_damage=5
+        )
+
+        assert (
+            target_ship.hull_max,
+            target_ship.rigging_max,
+            target_ship.crew_max,
+            target_ship.marines_max,
+        ) == maxima
+
 
 class TestApplyPendingBroadsides:
     """apply_pending_broadsides sums the broadsides on each target and applies them once."""

@@ -4,6 +4,7 @@
 import { useEffect, useRef } from "react";
 import type { Ship, Game } from "../types/game";
 import { fouledPartnerNames } from "../types/fouling";
+import { DamageTrack } from "./DamageTrack";
 
 // Width of the panel at desktop sizes. GamePage keeps the event log clear of it.
 export const SHIP_ACTION_PANEL_WIDTH = "360px";
@@ -248,143 +249,10 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
 
         {/* Damage Tracks */}
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          {/* Hull */}
-          <div>
-            <div
-              className="damage-track-label"
-              style={{
-                fontSize: "12px",
-                fontWeight: 600,
-                color: "#4a3a2a",
-                marginBottom: "4px",
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>Hull</span>
-              <span>{selectedShip.hull}</span>
-            </div>
-            <div
-              className="damage-track-bar"
-              role="progressbar"
-              aria-label="Hull integrity"
-              aria-valuenow={selectedShip.hull}
-              aria-valuemin={0}
-              aria-valuemax={15}
-              style={{
-                width: "100%",
-                height: "24px",
-                backgroundColor: "rgba(139, 125, 107, 0.2)",
-                border: "1px solid #8b7355",
-                borderRadius: "4px",
-                overflow: "hidden",
-                position: "relative",
-              }}
-            >
-              <div
-                style={{
-                  height: "100%",
-                  width: `${(selectedShip.hull / 15) * 100}%`,
-                  background: "linear-gradient(90deg, #a74a4a 0%, #b86f3f 100%)",
-                  transition: "width 0.4s ease-out",
-                  filter: selectedShip.hull > 10 ? "hue-rotate(60deg) saturate(0.8)" : selectedShip.hull > 5 ? "saturate(1)" : "saturate(1.2) brightness(1.1)",
-                  animation: selectedShip.hull < 5 ? "pulse-critical 1.5s ease-in-out infinite" : "none",
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Rigging */}
-          <div>
-            <div
-              className="damage-track-label"
-              style={{
-                fontSize: "12px",
-                fontWeight: 600,
-                color: "#4a3a2a",
-                marginBottom: "4px",
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>Rigging</span>
-              <span>{selectedShip.rigging}</span>
-            </div>
-            <div
-              className="damage-track-bar"
-              role="progressbar"
-              aria-label="Rigging integrity"
-              aria-valuenow={selectedShip.rigging}
-              aria-valuemin={0}
-              aria-valuemax={12}
-              style={{
-                width: "100%",
-                height: "24px",
-                backgroundColor: "rgba(139, 125, 107, 0.2)",
-                border: "1px solid #8b7355",
-                borderRadius: "4px",
-                overflow: "hidden",
-                position: "relative",
-              }}
-            >
-              <div
-                style={{
-                  height: "100%",
-                  width: `${(selectedShip.rigging / 12) * 100}%`,
-                  background: "linear-gradient(90deg, #8b7355 0%, #d4c5a9 100%)",
-                  transition: "width 0.4s ease-out",
-                  filter: selectedShip.rigging > 8 ? "hue-rotate(60deg) saturate(0.8)" : selectedShip.rigging > 4 ? "saturate(1)" : "saturate(1.2) brightness(1.1)",
-                  animation: selectedShip.rigging < 4 ? "pulse-critical 1.5s ease-in-out infinite" : "none",
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Crew */}
-          <div>
-            <div
-              className="damage-track-label"
-              style={{
-                fontSize: "12px",
-                fontWeight: 600,
-                color: "#4a3a2a",
-                marginBottom: "4px",
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>Crew</span>
-              <span>{selectedShip.crew}</span>
-            </div>
-            <div
-              className="damage-track-bar"
-              role="progressbar"
-              aria-label="Crew complement"
-              aria-valuenow={selectedShip.crew}
-              aria-valuemin={0}
-              aria-valuemax={12}
-              style={{
-                width: "100%",
-                height: "24px",
-                backgroundColor: "rgba(139, 125, 107, 0.2)",
-                border: "1px solid #8b7355",
-                borderRadius: "4px",
-                overflow: "hidden",
-                position: "relative",
-              }}
-            >
-              <div
-                style={{
-                  height: "100%",
-                  width: `${(selectedShip.crew / 12) * 100}%`,
-                  background: "linear-gradient(90deg, #4a7ba7 0%, #7a9bc7 100%)",
-                  transition: "width 0.4s ease-out",
-                  filter: selectedShip.crew > 8 ? "hue-rotate(60deg) saturate(0.8)" : selectedShip.crew > 4 ? "saturate(1)" : "saturate(1.2) brightness(1.1)",
-                  animation: selectedShip.crew < 4 ? "pulse-critical 1.5s ease-in-out infinite" : "none",
-                }}
-              />
-            </div>
-          </div>
+          <DamageTrack label="Hull" current={selectedShip.hull} max={selectedShip.hull_max} />
+          <DamageTrack label="Rigging" current={selectedShip.rigging} max={selectedShip.rigging_max} />
+          <DamageTrack label="Crew" current={selectedShip.crew} max={selectedShip.crew_max} />
+          <DamageTrack label="Marines" current={selectedShip.marines} max={selectedShip.marines_max} />
         </div>
 
         {/* Load Status */}
@@ -466,13 +334,6 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
       {/* Phase-specific content */}
       {children}
 
-      {/* Add keyframe animation for critical damage pulse */}
-      <style>{`
-        @keyframes pulse-critical {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.7; }
-        }
-      `}</style>
     </aside>
   );
 }

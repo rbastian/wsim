@@ -37,6 +37,10 @@ export interface Ship {
   rigging: number;
   crew: number;
   marines: number;
+  hull_max: number;
+  rigging_max: number;
+  crew_max: number;
+  marines_max: number;
   load_L: LoadState;
   load_R: LoadState;
   fouled: boolean;

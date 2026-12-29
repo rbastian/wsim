@@ -1,8 +1,8 @@
 """Ship model and related types."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 from .common import Facing, LoadState, Side
 from .hex import HexCoord
@@ -39,6 +39,12 @@ class Ship(BaseModel):
     crew: int = Field(ge=0, description="Current crew points")
     marines: int = Field(ge=0, description="Current marine points")
 
+    # Track maxima: the starting values, which damage never changes
+    hull_max: int = Field(ge=0, description="Starting hull points")
+    rigging_max: int = Field(ge=0, description="Starting rigging points")
+    crew_max: int = Field(ge=0, description="Starting crew points")
+    marines_max: int = Field(ge=0, description="Starting marine points")
+
     # Load state
     load_L: LoadState = Field(description="Left broadside load state")
     load_R: LoadState = Field(description="Right broadside load state")
@@ -54,6 +60,17 @@ class Ship(BaseModel):
     turns_without_bow_advance: int = Field(
         ge=0, default=0, description="Consecutive turns without bow hex advancement"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_maxima_to_current(cls, data: Any) -> Any:
+        """Fill a missing track max with the current value (older saves, tests)."""
+        if isinstance(data, dict):
+            data = dict(data)
+            for track in ("hull", "rigging", "crew", "marines"):
+                if track in data:
+                    data.setdefault(f"{track}_max", data[track])
+        return data
 
     @computed_field
     @property

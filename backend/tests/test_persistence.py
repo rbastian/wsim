@@ -160,6 +160,26 @@ def test_load_game_preserves_ship_data(temp_save_dir, sample_game):
     assert ship1_loaded.marines == ship1_original.marines
 
 
+def test_load_game_without_track_maxima(temp_save_dir, sample_game):
+    """A saved game written before the max fields existed loads with max = current."""
+    persistence = GamePersistence(temp_save_dir)
+    file_path = persistence.save_game(sample_game)
+
+    data = json.loads(file_path.read_text())
+    for ship in data["ships"].values():
+        for field in ("hull_max", "rigging_max", "crew_max", "marines_max"):
+            del ship[field]
+        ship["hull"] = 7
+    file_path.write_text(json.dumps(data))
+
+    loaded_ship = persistence.load_game(sample_game.id).ships["ship1"]
+
+    assert loaded_ship.hull_max == 7
+    assert loaded_ship.rigging_max == loaded_ship.rigging
+    assert loaded_ship.crew_max == loaded_ship.crew
+    assert loaded_ship.marines_max == loaded_ship.marines
+
+
 def test_load_nonexistent_game(temp_save_dir):
     """Test loading a game that doesn't exist."""
     persistence = GamePersistence(temp_save_dir)
