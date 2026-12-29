@@ -259,13 +259,17 @@ Movement is entered as a string of commands:
 **Examples:**
 - `L1R1` - Turn left, move 1 hex forward, turn right, move 1 hex forward
 - `2` - Move straight forward 2 hexes
-- `LLR2` - Turn left twice, turn right once, move 2 hexes
 - `0` - Stay in place
 
 **Movement Allowance:**
-- Each ship has a battle sail speed (typically 3-4)
-- You can't move more hexes than your speed per turn
-- Turning does not cost movement
+- Each ship has a battle sail speed S (typically 3-4)
+- The wind attitude at the start of the turn sets the allowance: attitude A (wind 120° off the bow) = S, B (wind dead astern) = S-1, C (wind 60° off the bow) = 1, D (wind dead ahead) = 0
+- Each hex moved and each turn costs 1 movement factor
+- One turn per hex: move at least one hex between turns
+- A straight stretch may not be longer than the allowance of the attitude it is sailed in
+- A ship that turns into the wind (attitude D) stops at once
+- A ship with allowance 0 may still make one free turn (`L` or `R`) or stay in place (`0`)
+- The planning panel shows each ship's attitude and allowance and refuses an order that breaks these rules
 
 ### Combat Controls
 

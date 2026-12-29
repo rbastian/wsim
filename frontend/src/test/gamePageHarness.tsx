@@ -69,7 +69,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     phase: "planning",
     map_width: 10,
     map_height: 8,
-    wind_direction: "N",
+    wind_direction: "SE",
     ships: { [p1.id]: p1, [p2.id]: p2 },
     p1_orders: null,
     p2_orders: null,
