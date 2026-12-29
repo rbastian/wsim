@@ -927,6 +927,9 @@ async def combat_done(game_id: str, turn: int, request: CombatDoneRequest) -> Co
             detail=f"Cannot finish firing in phase {game.phase.value}",
         )
 
+    if game.combat_done[request.side]:
+        return CombatDoneResponse(state=game, events=[])
+
     game.combat_done[request.side] = True
     events = _end_combat(game, turn) if all(game.combat_done.values()) else []
 
@@ -1323,6 +1326,9 @@ async def unfouling_done(
             phase other than UNFOULING
     """
     game = _get_unfouling_game(game_id, turn)
+
+    if game.unfouling_done[request.side]:
+        return UnfoulingDoneResponse(state=game)
 
     game.unfouling_done[request.side] = True
     _end_unfouling_if_finished(game)

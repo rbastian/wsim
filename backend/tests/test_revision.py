@@ -141,6 +141,18 @@ def test_unfouling_done_increments_revision() -> None:
     assert_one_increment(game_id, state["revision"], unfouling_done(game_id, "P1"))
 
 
+def test_repeated_done_leaves_revision_unchanged() -> None:
+    game_id = frigates_in_combat()
+    combat_done(game_id, "P1")
+    before = revision(game_id)
+    assert combat_done(game_id, "P1").json()["state"]["revision"] == before
+
+    game_id, _ = game_in_unfouling()
+    unfouling_done(game_id, "P1")
+    before = revision(game_id)
+    assert unfouling_done(game_id, "P1").json()["state"]["revision"] == before
+
+
 def test_refused_action_leaves_revision_unchanged() -> None:
     data = create_test_game()
     game_id = data["game_id"]
