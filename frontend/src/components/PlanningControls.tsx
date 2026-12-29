@@ -98,6 +98,12 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
     }
   }, [submittedMovement, fouled, facing, battle_sail_speed, windDirection]);
 
+  // Preview a legal order; clear the preview of a rejected one
+  const previewOrder = (valid: boolean, value: string) => {
+    if (valid) onPreviewPath?.(ship.id, value);
+    else onPreviewPath?.(null, "");
+  };
+
   const handleMovementChange = (value: string) => {
     setMovement(value);
 
@@ -117,10 +123,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         setValidationError(null);
       }
 
-      // Preview a legal order; clear the preview of a rejected one
-      if (onPreviewPath) {
-        onPreviewPath(validation.valid ? ship.id : null, validation.valid ? value : "");
-      }
+      previewOrder(validation.valid, value);
     }
   };
 
@@ -248,7 +251,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         type="text"
         value={movement}
         onChange={(e) => handleMovementChange(e.target.value)}
-        onFocus={() => onPreviewPath && onPreviewPath(isValid ? ship.id : null, isValid ? movement : "")}
+        onFocus={() => previewOrder(isValid, movement)}
         onBlur={() => onPreviewPath && onPreviewPath(null, "")}
         disabled={isReady || fouled}
         placeholder="e.g., L1R1, 0, 2"
