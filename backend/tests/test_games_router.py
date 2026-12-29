@@ -9,7 +9,7 @@ from wsim_api.store import get_game_store
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import HitResult
 from wsim_core.engine.movement_executor import calculate_stern_from_bow
-from wsim_core.models.common import Facing, GamePhase
+from wsim_core.models.common import Facing, GamePhase, WindDirection
 from wsim_core.models.hex import HexCoord
 
 from .engine.fixed_rng import FixedRNG
@@ -402,36 +402,58 @@ class TestResolveMovement:
         assert "p2" in response.json()["detail"].lower()
         assert "not submitted" in response.json()["detail"].lower()
 
+    def test_submit_orders_refuses_malformed_movement_string(self) -> None:
+        """Malformed notation is refused at submit, with the ship's name."""
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+        ship = next(s for s in game_data["state"]["ships"].values() if s["side"] == "P2")
+
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": "P2", "orders": [{"ship_id": ship["id"], "movement_string": "10"}]},
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"].startswith(f"Invalid movement for {ship['name']}: ")
+
+    def test_submit_orders_refuses_order_against_the_wind_rules(self) -> None:
+        """An order the wind attitude rules forbid is refused at submit with the reason."""
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+        ship = next(s for s in game_data["state"]["ships"].values() if s["side"] == "P2")
+
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": "P2", "orders": [{"ship_id": ship["id"], "movement_string": "LL1"}]},
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            f"{ship['name']}: One turn per hex: move at least one hex between turns"
+        )
+        assert get_game_store().get_game(game_id).p2_orders is None
+
     def test_resolve_movement_invalid_movement_string(self) -> None:
-        """Test resolving movement with invalid movement notation."""
+        """An illegal order placed in the game directly is refused at resolve."""
         game_data = create_test_game()
         game_id = game_data["game_id"]
         game_state = game_data["state"]
 
-        # Submit valid P1 orders
-        orders = get_ship_orders(game_state, "P1")
-        client.post(
-            f"/games/{game_id}/turns/1/orders",
-            json={"side": "P1", "orders": orders},
-        )
+        for side in ("P1", "P2"):
+            client.post(
+                f"/games/{game_id}/turns/1/orders",
+                json={"side": side, "orders": get_ship_orders(game_state, side)},
+            )
 
-        # Submit invalid P2 orders
-        p2_ships = [s for s in game_state["ships"].values() if s["side"] == "P2"]
-        bad_orders = [
-            {
-                "ship_id": ship["id"],
-                "movement_string": "999",  # Invalid: exceeds battle sail speed
-            }
-            for ship in p2_ships
-        ]
-        client.post(
-            f"/games/{game_id}/turns/1/orders",
-            json={"side": "P2", "orders": bad_orders},
-        )
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None and game.p2_orders is not None
+        game.p2_orders.orders[0].movement_string = "999"
+        store.update_game(game)
 
         response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
         assert response.status_code == 400
-        assert "invalid movement" in response.json()["detail"].lower()
+        detail = response.json()["detail"]
+        assert detail.startswith("Invalid movement orders: ")
+        assert "movement factors; this order uses 27" in detail
 
     def test_resolve_movement_turn_off_map_edge_is_client_error(self) -> None:
         """A turn that would put the stern off the map is a 400, not a 500."""
@@ -1604,10 +1626,17 @@ class TestStepMovementCollisions:
     def resolve_head_on(self) -> dict:
         game_data = create_test_game()
         game_id = game_data["game_id"]
-        # Bows 3 hexes apart on one column, sailing at each other.
+        # Wind from NE: p1 sails S in attitude A; p2 turns from NW (A) into N (C),
+        # which allows one hex. After step 1 the bows are adjacent on one column,
+        # and at step 2 each sails into the other's hexes.
         place_ship(game_id, "p1_frigate_1", (10, 10), Facing.S)
-        place_ship(game_id, "p2_frigate_1", (10, 13), Facing.N)
-        return resolve_frigate_movement(game_id, 1, "3", "3")
+        place_ship(game_id, "p2_frigate_1", (10, 12), Facing.NW)
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.wind_direction = WindDirection.NE
+        store.update_game(game)
+        return resolve_frigate_movement(game_id, 1, "2", "R1")
 
     def test_head_on_logs_one_held_collision_and_one_fouling_check(self) -> None:
         data = self.resolve_head_on()
@@ -1639,12 +1668,18 @@ class TestStepMovementCollisions:
         assert "step 2" in collision["summary"]
         assert "(10, 11)" in collision["summary"]
 
-        movements = [e for e in events if e["event_type"] == "movement"]
+        movements = {
+            e["metadata"]["ship_id"]: e for e in events if e["event_type"] == "movement"
+        }
         assert len(movements) == 2
-        for event in movements:
-            assert event["metadata"]["movement_string"] == "3"
-            assert event["metadata"]["executed_movement"] == "1"
-            assert event["summary"].endswith("executed movement: 1")
+        for ship_id, submitted, executed in (
+            ("p1_frigate_1", "2", "1"),
+            ("p2_frigate_1", "R1", "R"),
+        ):
+            event = movements[ship_id]
+            assert event["metadata"]["movement_string"] == submitted
+            assert event["metadata"]["executed_movement"] == executed
+            assert event["summary"].endswith(f"executed movement: {executed}")
 
 
 class TestDriftIntoShip:

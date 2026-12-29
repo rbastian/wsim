@@ -9,12 +9,13 @@ from itertools import count, groupby
 
 from pydantic import BaseModel, Field
 
-from ..models.common import Facing
+from ..models.common import Facing, WindDirection
 from ..models.hex import HexCoord
 from ..models.ship import Ship
 from .collision import CollisionRecord, detect_hex_occupancy, resolve_step_collisions
-from .movement_parser import MovementActionType, ParsedMovement
+from .movement_parser import MovementActionType, MovementParseError, ParsedMovement
 from .rng import RNG, create_rng
+from .wind import validate_movement_against_wind
 
 
 class MovementExecutionError(Exception):
@@ -260,12 +261,17 @@ def _steps_to_notation(steps: list[MovementActionType]) -> str:
 
 
 def _take_step(
-    ship: Ship, step: MovementActionType, hexes_moved: int, map_width: int, map_height: int
+    ship: Ship,
+    step: MovementActionType,
+    hexes_moved: int,
+    map_width: int,
+    map_height: int,
+    check_speed: bool,
 ) -> Ship:
-    """Take one unit step, checking the movement allowance and the map edges."""
+    """Take one unit step, checking the map edges and, if asked, the battle sail speed."""
     if step != MovementActionType.MOVE_FORWARD:
         return execute_ship_turn(ship, step, map_width, map_height)
-    if hexes_moved + 1 > ship.battle_sail_speed:
+    if check_speed and hexes_moved + 1 > ship.battle_sail_speed:
         raise MovementExecutionError(
             f"Ship {ship.name} movement exceeds battle sail speed: "
             f"attempted {hexes_moved + 1} hexes, allowed {ship.battle_sail_speed}"
@@ -279,6 +285,8 @@ def execute_simultaneous_movement(
     map_width: int,
     map_height: int,
     rng: RNG | None = None,
+    *,
+    wind_direction: WindDirection | None = None,
 ) -> tuple[dict[str, Ship], MovementExecutionResult]:
     """Execute simultaneous movement for all ships, one step at a time.
 
@@ -289,12 +297,18 @@ def execute_simultaneous_movement(
     every ship in a collision takes no further steps this turn. Map edges and the
     movement allowance are checked only for steps a ship takes.
 
+    When wind_direction is given, every plan is checked against the wind
+    attitude rules before any step, and that check replaces the per-step
+    battle sail speed check.
+
     Args:
         ships: Dictionary of all ships by ship_id
         movements: Dictionary of parsed movements by ship_id
         map_width: Map width for bounds checking
         map_height: Map height for bounds checking
         rng: Random number generator for collision die rolls (None creates one)
+        wind_direction: The game's wind, to check each plan against the wind
+            attitude rules (None keeps the battle sail speed check)
 
     Returns:
         Tuple of (updated ships dict, execution result)
@@ -311,6 +325,13 @@ def execute_simultaneous_movement(
         if len(ship_ids) > 1:
             names = " and ".join(ships[ship_id].name for ship_id in sorted(ship_ids))
             raise MovementExecutionError(f"Ships {names} share a hex before movement")
+
+    if wind_direction is not None:
+        for ship_id, parsed in movements.items():
+            try:
+                validate_movement_against_wind(parsed, ships[ship_id], wind_direction)
+            except MovementParseError as e:
+                raise MovementExecutionError(str(e)) from e
 
     if rng is None:
         rng = create_rng()
@@ -334,7 +355,12 @@ def execute_simultaneous_movement(
         after = dict(current)
         for ship_id, action in movers.items():
             after[ship_id] = _take_step(
-                current[ship_id], action, hexes_moved[ship_id], map_width, map_height
+                current[ship_id],
+                action,
+                hexes_moved[ship_id],
+                map_width,
+                map_height,
+                check_speed=wind_direction is None,
             )
         turning = {s for s, action in movers.items() if action != MovementActionType.MOVE_FORWARD}
         current, records = resolve_step_collisions(step, current, after, turning, rng)

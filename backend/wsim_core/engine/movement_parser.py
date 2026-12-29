@@ -65,7 +65,7 @@ def parse_movement(notation: str) -> ParsedMovement:
         - '0' -> no movement
         - 'L' -> turn left
         - 'L1R1' -> turn left, move 1, turn right, move 1
-        - 'LLR2' -> turn left, turn left, turn right, move 2
+        - '1L1R' -> move 1, turn left, move 1, turn right
         - '3' -> move 3 hexes forward
 
     Args:
