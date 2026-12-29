@@ -91,11 +91,12 @@ This audit evaluates the WSIM web application against WCAG 2.1 Level AA accessib
 
 ### 1.2 UI Component Contrast
 
-#### ✅ PASS: Damage Track Bars
-**Location:** ShipActionPanel.tsx
-**Border:** `#8b7355` on `rgba(139, 125, 107, 0.2)`
-**Measured Ratio:** ~3.8:1
-**Status:** ✅ **PASS** (meets 3:1 for UI components)
+#### ✅ PASS: Damage Track Boxes
+**Location:** DamageTrack.tsx (used by ShipActionPanel.tsx for Hull, Rigging, Crew and Marines)
+**Layout:** One 20 px box per starting point, 2 px gaps, wrapping in rows; an X in each box for a point lost
+**Border:** `#5a4a3a` on box fill `#f4ecd8` → ~7.2:1
+**X mark:** `#8b1a1a` on box fill `#f4ecd8` → ~7.9:1
+**Status:** ✅ **PASS** (meets 3:1 for UI components; the X, not colour alone, marks a loss)
 
 #### ✅ PASS: Hex Grid Lines
 **Location:** HexGrid.tsx
@@ -152,7 +153,7 @@ This audit evaluates the WSIM web application against WCAG 2.1 Level AA accessib
 2. **ARIA Labels:**
    - Ships: `aria-label` with ship name, side, and status ✅
    - Buttons: `aria-label` and `aria-keyshortcuts` ✅
-   - Damage tracks: `role="progressbar"` with `aria-valuenow/min/max` ✅
+   - Damage tracks: `role="progressbar"` with `aria-valuenow` (current), `aria-valuemin` 0, `aria-valuemax` (the ship's starting value) and `aria-label` such as "Hull 10 of 12"; the boxes are `aria-hidden` ✅
 
 3. **Live Regions:**
    - `ScreenReaderLiveRegion` component with `aria-live="polite"` and `aria-live="assertive"` ✅

@@ -712,6 +712,22 @@ describe("GamePage ship selection", () => {
     );
   });
 
+  it("announces the selected ship's tracks out of their starting values", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const game = makeGame();
+    game.ships.p1_frigate = makeShip({ hull: 10, crew: 9 });
+    mockedApi.getGame.mockResolvedValue(game);
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
+
+    await waitFor(() =>
+      expect(liveRegion()).toHaveTextContent(
+        "Selected HMS Swift, P1. Hull 10 of 12, Rigging 10 of 10, Crew 9 of 10, Marines 2 of 2."
+      )
+    );
+  });
+
   it("does not carry a movement draft over to the next ship", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockedApi.getGame.mockResolvedValue(makeGame({ phase: "planning" }));
