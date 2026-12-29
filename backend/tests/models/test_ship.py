@@ -267,9 +267,7 @@ def test_ship_missing_maxima_default_to_current_values() -> None:
 
 def test_ship_keeps_given_maxima() -> None:
     """Explicit maxima are kept, and a current value may sit below its max."""
-    ship = Ship.model_validate(
-        _ship_data(hull_max=12, rigging_max=10, crew_max=10, marines_max=2)
-    )
+    ship = Ship.model_validate(_ship_data(hull_max=12, rigging_max=10, crew_max=10, marines_max=2))
 
     assert (ship.hull, ship.hull_max) == (9, 12)
     assert (ship.rigging, ship.rigging_max) == (8, 10)
