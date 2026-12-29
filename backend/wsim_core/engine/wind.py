@@ -84,24 +84,26 @@ def validate_movement_against_wind(
         if is_turn and last_was_turn:
             raise refuse("One turn per hex: move at least one hex between turns")
 
-        used += 1 if is_turn else action.distance
-        if used > allowance:
-            raise refuse(
-                f"Attitude {start_attitude} allows {allowance} movement factors; "
-                f"this order uses {_factors(parsed)}"
-            )
+        # A forward move is walked one hex at a time, so that the first rule broken is reported.
+        for _ in range(1 if is_turn else action.distance):
+            used += 1
+            if used > allowance:
+                raise refuse(
+                    f"Attitude {start_attitude} allows {allowance} movement factors; "
+                    f"this order uses {_factors(parsed)}"
+                )
+            if not is_turn:
+                attitude = wind_attitude(facing, wind_direction)
+                stretch_limit = attitude_allowance(attitude, ship.battle_sail_speed)
+                stretch += 1
+                if stretch > stretch_limit:
+                    raise refuse(
+                        f"Attitude {attitude} allows {stretch_limit} hexes in a straight stretch"
+                    )
 
         if is_turn:
             turn = turn_left if action.action_type == MovementActionType.TURN_LEFT else turn_right
             facing = turn(facing)
             stretch = 0
             stopped = wind_attitude(facing, wind_direction) == "D"
-        else:
-            attitude = wind_attitude(facing, wind_direction)
-            stretch_limit = attitude_allowance(attitude, ship.battle_sail_speed)
-            stretch += action.distance
-            if stretch > stretch_limit:
-                raise refuse(
-                    f"Attitude {attitude} allows {stretch_limit} hexes in a straight stretch"
-                )
         last_was_turn = is_turn

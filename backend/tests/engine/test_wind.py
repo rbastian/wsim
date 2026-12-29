@@ -116,6 +116,14 @@ def test_consecutive_digits_form_one_stretch():
     assert str(exc.value) == "Test Ship: Attitude C allows 1 hexes in a straight stretch"
 
 
+@pytest.mark.parametrize("notation", ["L4", "L1111"])
+def test_stretch_breaks_before_the_total(notation):
+    """In C the second hex breaks the stretch before the fourth hex breaks the total."""
+    with pytest.raises(MovementParseError) as exc:
+        check(notation, Facing.SE)
+    assert str(exc.value) == "Test Ship: Attitude C allows 1 hexes in a straight stretch"
+
+
 def test_step_after_turning_into_d():
     with pytest.raises(MovementParseError) as exc:
         check("R1R1", Facing.SW)
