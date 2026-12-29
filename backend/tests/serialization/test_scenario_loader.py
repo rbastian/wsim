@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from wsim_core.engine.movement_executor import calculate_stern_from_bow
+from wsim_core.engine.movement_executor import calculate_stern_from_bow, turn_left, turn_right
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.serialization.scenario_loader import (
@@ -671,12 +671,11 @@ def test_every_starting_stern_is_on_the_ship_axis(scenario_path):
 def test_scenarios_start_every_ship_in_attitude_a(file_name, wind, facings):
     """Every ship starts two facing steps (120 degrees) from the wind: attitude A."""
     scenario = load_scenario_from_file(SCENARIOS_DIR / file_name)
-    order = list(Facing)
 
     assert scenario.wind.direction == WindDirection(wind)
     assert {ship.id: ship.start.facing.value for ship in scenario.ships} == facings
 
-    wind_index = order.index(Facing(scenario.wind.direction.value))
+    from_wind = Facing(scenario.wind.direction.value)
+    attitude_a = {turn_left(turn_left(from_wind)), turn_right(turn_right(from_wind))}
     for ship in scenario.ships:
-        steps = (order.index(ship.start.facing) - wind_index) % len(order)
-        assert min(steps, len(order) - steps) == 2, ship.id
+        assert ship.start.facing in attitude_a, ship.id
