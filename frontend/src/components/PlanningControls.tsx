@@ -117,9 +117,9 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         setValidationError(null);
       }
 
-      // Update preview
-      if (onPreviewPath && validation.valid) {
-        onPreviewPath(ship.id, value);
+      // Preview a legal order; clear the preview of a rejected one
+      if (onPreviewPath) {
+        onPreviewPath(validation.valid ? ship.id : null, validation.valid ? value : "");
       }
     }
   };
@@ -248,7 +248,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         type="text"
         value={movement}
         onChange={(e) => handleMovementChange(e.target.value)}
-        onFocus={() => onPreviewPath && onPreviewPath(ship.id, movement)}
+        onFocus={() => onPreviewPath && onPreviewPath(isValid ? ship.id : null, isValid ? movement : "")}
         onBlur={() => onPreviewPath && onPreviewPath(null, "")}
         disabled={isReady || fouled}
         placeholder="e.g., L1R1, 0, 2"

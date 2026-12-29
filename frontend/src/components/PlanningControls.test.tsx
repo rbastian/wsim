@@ -150,6 +150,58 @@ describe("PlanningControls wind attitude", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("clears the path preview when an order becomes illegal", async () => {
+    // Attitude A at speed 2: '1' is legal, '12' uses 3 factors and is refused
+    const user = userEvent.setup();
+    const onPreviewPath = vi.fn();
+    const game = makeGame();
+    game.ships.p1_frigate.battle_sail_speed = 2;
+    render(
+      <PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} onPreviewPath={onPreviewPath} />
+    );
+
+    await user.type(input(), "1");
+    expect(onPreviewPath).toHaveBeenLastCalledWith("p1_frigate", "1");
+
+    await user.type(input(), "2");
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(onPreviewPath).toHaveBeenLastCalledWith(null, "");
+  });
+
+  it("does not preview an illegal order when the box regains focus", async () => {
+    const user = userEvent.setup();
+    const onPreviewPath = vi.fn();
+    const game = makeGame();
+    game.ships.p1_frigate.battle_sail_speed = 2;
+    render(
+      <PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} onPreviewPath={onPreviewPath} />
+    );
+
+    await user.type(input(), "12");
+    await user.tab();
+    onPreviewPath.mockClear();
+    await user.click(input());
+
+    expect(onPreviewPath).not.toHaveBeenCalledWith("p1_frigate", "12");
+    expect(onPreviewPath).toHaveBeenLastCalledWith(null, "");
+  });
+
+  it("previews a legal order when the box regains focus", async () => {
+    const user = userEvent.setup();
+    const onPreviewPath = vi.fn();
+    const game = makeGame();
+    render(
+      <PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} onPreviewPath={onPreviewPath} />
+    );
+
+    await user.type(input(), "2");
+    await user.tab();
+    onPreviewPath.mockClear();
+    await user.click(input());
+
+    expect(onPreviewPath).toHaveBeenLastCalledWith("p1_frigate", "2");
+  });
+
   it("shows no attitude line for a fouled ship", () => {
     const game = makeGame();
     game.ships.p1_frigate.fouled = true;
