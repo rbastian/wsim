@@ -4,15 +4,16 @@
 // A ship's attitude is where the wind comes from relative to its bow: dead ahead is D, 60 degrees
 // off the bow is C, 120 degrees off the bow is A and dead astern is B.
 
+import { FACINGS } from "../types/facing";
 import type { Facing, Ship, WindDirection } from "../types/game";
+import { turnLeft, turnRight } from "../types/movementPreview";
 
 export type Attitude = "A" | "B" | "C" | "D";
 
-const DIRECTION_ORDER: Facing[] = ["N", "NE", "SE", "S", "SW", "NW"];
 const ATTITUDE_BY_STEPS: Attitude[] = ["D", "C", "A", "B"];
 
 export function windAttitude(facing: Facing, windDirection: WindDirection): Attitude {
-  const steps = Math.abs(DIRECTION_ORDER.indexOf(facing) - DIRECTION_ORDER.indexOf(windDirection));
+  const steps = Math.abs(FACINGS.indexOf(facing) - FACINGS.indexOf(windDirection));
   return ATTITUDE_BY_STEPS[Math.min(steps, 6 - steps)];
 }
 
@@ -22,14 +23,8 @@ export function attitudeAllowance(attitude: Attitude, battleSailSpeed: number): 
   return Math.max(0, allowance);
 }
 
-function turn(facing: Facing, step: "L" | "R"): Facing {
-  const index = DIRECTION_ORDER.indexOf(facing) + (step === "L" ? -1 : 1);
-  return DIRECTION_ORDER[(index + 6) % 6];
-}
-
 // Split an order into unit steps: 'L', 'R', or 'F' for one hex forward
 function expandSteps(notation: string): ("L" | "R" | "F")[] {
-  if (notation === "0") return [];
   return [...notation].flatMap((char) =>
     char === "L" || char === "R" ? [char] : Array<"F">(Number(char)).fill("F")
   );
@@ -37,7 +32,11 @@ function expandSteps(notation: string): ("L" | "R" | "F")[] {
 
 // Return the first wind rule that an order breaks, walking it left to right, or null if it is
 // legal. The order must already pass the notation syntax check.
-export function validateWindMovement(movement: string, ship: Ship, windDirection: WindDirection): string | null {
+export function validateWindMovement(
+  movement: string,
+  ship: Pick<Ship, "facing" | "battle_sail_speed">,
+  windDirection: WindDirection
+): string | null {
   const notation = movement.trim().toUpperCase();
   const startAttitude = windAttitude(ship.facing, windDirection);
   const allowance = attitudeAllowance(startAttitude, ship.battle_sail_speed);
@@ -68,7 +67,7 @@ export function validateWindMovement(movement: string, ship: Ship, windDirection
       return `Attitude ${startAttitude} allows ${allowance} movement factors; this order uses ${steps.length}`;
     }
     if (isTurn) {
-      facing = turn(facing, step);
+      facing = step === "L" ? turnLeft(facing) : turnRight(facing);
       stretch = 0;
       stopped = windAttitude(facing, windDirection) === "D";
     } else {

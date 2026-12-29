@@ -42,10 +42,14 @@ function validateMovementSyntax(movement: string): { valid: boolean; error?: str
 }
 
 // The syntax check, then the wind rules
-function validateMovement(movement: string, ship: Ship, game: Game): { valid: boolean; error?: string } {
+function validateMovement(
+  movement: string,
+  ship: Pick<Ship, "facing" | "battle_sail_speed">,
+  windDirection: Game["wind_direction"]
+): { valid: boolean; error?: string } {
   const syntax = validateMovementSyntax(movement);
   if (!syntax.valid) return syntax;
-  const windError = validateWindMovement(movement, ship, game.wind_direction);
+  const windError = validateWindMovement(movement, ship, windDirection);
   return windError ? { valid: false, error: windError } : { valid: true };
 }
 
@@ -84,15 +88,15 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
   // reset the draft only when this ship's submitted order really changes (GamePage remounts these
   // controls for each ship and turn)
   const submittedMovement = playerOrdersData?.orders.find(o => o.ship_id === ship.id)?.movement_string;
+  const { facing, battle_sail_speed } = ship;
+  const windDirection = game.wind_direction;
   useEffect(() => {
     if (submittedMovement !== undefined && !fouled) {
       setMovement(submittedMovement);
-      const validation = validateMovement(submittedMovement, ship, game);
+      const validation = validateMovement(submittedMovement, { facing, battle_sail_speed }, windDirection);
       setIsValid(validation.valid);
     }
-    // Revalidate only when the submitted order changes, as above
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submittedMovement, fouled]);
+  }, [submittedMovement, fouled, facing, battle_sail_speed, windDirection]);
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
@@ -105,7 +109,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         onPreviewPath(null, "");
       }
     } else {
-      const validation = validateMovement(value, ship, game);
+      const validation = validateMovement(value, ship, windDirection);
       setIsValid(validation.valid);
       if (!validation.valid && validation.error) {
         setValidationError(validation.error);
@@ -185,8 +189,8 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
     }
   };
 
-  const attitude = windAttitude(ship.facing, game.wind_direction);
-  const allowance = attitudeAllowance(attitude, ship.battle_sail_speed);
+  const attitude = windAttitude(facing, windDirection);
+  const allowance = attitudeAllowance(attitude, battle_sail_speed);
 
   const canSubmit = isValid && !isReady && !submitting;
   const canMarkReady = hasSubmittedOrders && allShipsHaveOrders && !isReady && !markingReady;

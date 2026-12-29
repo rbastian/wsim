@@ -109,7 +109,8 @@ describe("PlanningControls wind attitude", () => {
   });
 
   it("shows attitude A with the full battle sail speed", () => {
-    const game = makeGame();
+    // Facing N with the wind from SE: the wind is 120 degrees off the bow
+    const game = makeGame({ wind_direction: "SE" });
     render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
 
     expect(screen.getByText("Attitude A: 4 movement factors")).toBeInTheDocument();
