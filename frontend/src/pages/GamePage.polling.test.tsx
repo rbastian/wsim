@@ -1,10 +1,13 @@
 // GamePage keeps up with the other player: it polls the game, shows only newer revisions,
 // and refetches after a refused action
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { StrictMode } from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { POLL_INTERVAL_MS } from "../hooks/useGamePolling";
-import { makeEvent, makeGame, renderGamePage } from "../test/gamePageHarness";
+import { GamePage } from "./GamePage";
+import { makeEvent, makeGame, renderGamePage, TEST_GAME_ID } from "../test/gamePageHarness";
 import { advance, setUpPolling, setVisibility } from "../test/pollingHarness";
 import type { Game } from "../types/game";
 
@@ -198,5 +201,133 @@ describe("GamePage polling", () => {
     mockedApi.getGame.mockResolvedValue(readyGame());
     await advance(POLL_INTERVAL_MS);
     expect(screen.queryByText(CONNECTION_LOST)).toBeNull();
+  });
+
+  describe("when a poll skips to the next turn", () => {
+    function shipPanel() {
+      return document.getElementById("ship-actions") as HTMLElement;
+    }
+
+    function movementInput() {
+      return within(shipPanel()).getByRole("textbox", { name: "Movement orders input" });
+    }
+
+    async function openSwift() {
+      fireEvent.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
+      await advance(0);
+    }
+
+    it("starts a fresh movement draft for the new turn", async () => {
+      await loadPage(makeGame({ revision: 1 }));
+      await openSwift();
+      fireEvent.change(movementInput(), { target: { value: "L1" } });
+      expect(movementInput()).toHaveValue("L1");
+
+      mockedApi.getGame.mockResolvedValue(makeGame({ revision: 5, turn_number: 2 }));
+      await advance(POLL_INTERVAL_MS);
+
+      expect(movementInput()).toHaveValue("");
+    });
+
+    it("clears the planning error of the last turn", async () => {
+      await loadPage(makeGame({ revision: 1 }));
+      await openSwift();
+      mockedApi.submitOrders.mockRejectedValue(new Error("Network error: offline"));
+      fireEvent.change(movementInput(), { target: { value: "1" } });
+      fireEvent.click(within(shipPanel()).getByRole("button", { name: "Submit movement orders" }));
+      await advance(0);
+      expect(within(shipPanel()).getByText("Network error: offline")).toBeInTheDocument();
+
+      mockedApi.getGame.mockResolvedValue(makeGame({ revision: 5, turn_number: 2 }));
+      await advance(POLL_INTERVAL_MS);
+
+      expect(within(shipPanel()).queryByText("Network error: offline")).toBeNull();
+    });
+
+    it("clears the combat error of the last turn", async () => {
+      await loadPage(makeGame({ revision: 1, phase: "combat" }));
+      mockedApi.getBroadsideArc.mockResolvedValue({
+        arc_hexes: [],
+        ships_in_arc: ["p2_frigate"],
+        valid_targets: ["p2_frigate"],
+        closest_distance: 2,
+      });
+      mockedApi.fireBroadside.mockRejectedValue(new Error("Network error: offline"));
+      await openSwift();
+      fireEvent.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
+      await advance(0);
+      fireEvent.click(within(shipPanel()).getByRole("button", { name: /^Target FS Vengeur/ }));
+      fireEvent.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
+      await advance(0);
+      expect(within(shipPanel()).getByText("Network error: offline")).toBeInTheDocument();
+
+      mockedApi.getGame.mockResolvedValue(makeGame({ revision: 5, phase: "combat", turn_number: 2 }));
+      await advance(POLL_INTERVAL_MS);
+
+      expect(within(shipPanel()).queryByText("Network error: offline")).toBeNull();
+    });
+  });
+
+  it("drops a slow first load in StrictMode once a newer state is on screen", async () => {
+    let firstLoad: (game: Game) => void = () => {};
+    mockedApi.getGame
+      .mockReturnValueOnce(new Promise((resolve) => (firstLoad = resolve)))
+      .mockResolvedValueOnce(readyGame());
+    mockedApi.resolveMovement.mockResolvedValue({ state: combatGame(1), events: [] });
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={[`/game/${TEST_GAME_ID}`]}>
+          <Routes>
+            <Route path="/game/:gameId" element={<GamePage />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>
+    );
+    await advance(0);
+    expect(mockedApi.getGame).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(resolveButton()!);
+    await advance(0);
+    expect(inCombat()).toBe(true);
+
+    await act(async () => firstLoad(readyGame()));
+    await advance(0);
+
+    expect(inCombat()).toBe(true);
+  });
+
+  it("drops an action response for a game the page no longer shows", async () => {
+    const OTHER_GAME_ID = "other-game";
+    function GoToOtherGame() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(`/game/${OTHER_GAME_ID}`)}>Other game</button>;
+    }
+    mockedApi.getGame.mockImplementation(async (id: string) =>
+      id === OTHER_GAME_ID ? readyGame({ id: OTHER_GAME_ID }) : readyGame({ revision: 9 })
+    );
+    let respond: (game: Game) => void = () => {};
+    mockedApi.resolveMovement.mockReturnValue(
+      new Promise((resolve) => (respond = (state) => resolve({ state, events: [] })))
+    );
+    render(
+      <MemoryRouter initialEntries={[`/game/${TEST_GAME_ID}`]}>
+        <GoToOtherGame />
+        <Routes>
+          <Route path="/game/:gameId" element={<GamePage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await advance(0);
+    fireEvent.click(resolveButton()!);
+
+    fireEvent.click(screen.getByRole("button", { name: "Other game" }));
+    await advance(0);
+    expect(mockedApi.getGame).toHaveBeenLastCalledWith(OTHER_GAME_ID);
+
+    await act(async () => respond(combatGame(10)));
+    await advance(0);
+
+    expect(inCombat()).toBe(false);
+    expect(resolveButton()).not.toBeNull();
   });
 });

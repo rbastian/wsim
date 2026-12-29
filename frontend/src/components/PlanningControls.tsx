@@ -72,7 +72,8 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
   })();
 
   // Initialize movement from existing orders. A poll brings a new orders object each time, so
-  // reset the draft only when this ship's submitted order, the turn or the phase really changes
+  // reset the draft only when this ship's submitted order really changes (GamePage remounts these
+  // controls for each ship and turn)
   const submittedMovement = playerOrdersData?.orders.find(o => o.ship_id === ship.id)?.movement_string;
   useEffect(() => {
     if (submittedMovement !== undefined && !fouled) {
@@ -80,7 +81,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
       const validation = validateMovementSyntax(submittedMovement);
       setIsValid(validation.valid);
     }
-  }, [submittedMovement, ship.id, fouled, game.turn_number, game.phase]);
+  }, [submittedMovement, ship.id, fouled]);
 
   const handleMovementChange = (value: string) => {
     setMovement(value);
