@@ -25,12 +25,12 @@ from wsim_core.engine.movement_parser import (
     MovementParseError,
     is_no_movement,
     parse_movement,
-    validate_movement_within_allowance,
 )
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
 from wsim_core.engine.rng import create_rng
 from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
 from wsim_core.engine.victory import check_victory_condition, create_victory_event
+from wsim_core.engine.wind import validate_movement_against_wind
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
 from wsim_core.models.game import Game, PendingBroadside, UnfoulingAttempt
@@ -328,6 +328,17 @@ async def submit_orders(
                 status_code=400,
                 detail=f"{ship.name} is fouled and cannot move or turn",
             )
+        try:
+            parsed = parse_movement(order.movement_string)
+        except MovementParseError as e:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid movement for {ship.name}: {e}",
+            ) from e
+        try:
+            validate_movement_against_wind(parsed, ship, game.wind_direction)
+        except MovementParseError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
     # Create TurnOrders
     turn_orders = TurnOrders(
@@ -530,7 +541,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
                 plotted[order.ship_id] = no_movement
                 continue
             parsed = parse_movement(order.movement_string)
-            validate_movement_within_allowance(parsed, ship.battle_sail_speed)
+            validate_movement_against_wind(parsed, ship, game.wind_direction)
             submitted_orders[order.ship_id] = parsed.original_notation
             plotted[order.ship_id] = parsed
 
@@ -548,6 +559,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             map_width=game.map_width,
             map_height=game.map_height,
             rng=rng,
+            wind_direction=game.wind_direction,
         )
     except MovementExecutionError as e:
         raise HTTPException(

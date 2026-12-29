@@ -17,7 +17,7 @@ from wsim_core.engine import (
     parse_movement,
     resolve_step_collisions,
 )
-from wsim_core.models.common import Facing, LoadState, Side
+from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
@@ -416,3 +416,44 @@ def test_resolve_step_collisions_rejects_ships_overlapping_before_the_step() -> 
 
     with pytest.raises(CollisionResolutionError, match="share a hex"):
         resolve_step_collisions(1, ships, ships, set(), FixedRNG([1, 2]))
+
+
+# Wind check (wsim-1oy.1)
+
+
+def test_wind_direction_validates_every_plan_before_any_step():
+    """With a wind, an illegal plan stops the whole movement before any step."""
+    ships = {
+        "a": make_ship("a", (5, 10), Facing.SE),
+        "b": make_ship("b", (15, 10), Facing.N),
+    }
+    movements = {"a": parse_movement("2"), "b": parse_movement("1")}
+    with pytest.raises(MovementExecutionError) as exc:
+        execute_simultaneous_movement(
+            ships, movements, MAP_W, MAP_H, FixedRNG([1]), wind_direction=WindDirection.N
+        )
+    assert str(exc.value) == (
+        "Name b: Attitude D allows no movement: only one free turn (L or R) or 0"
+    )
+
+
+def test_wind_direction_allows_legal_orders():
+    ships = {"a": make_ship("a", (5, 10), Facing.SE)}
+    updated, result = execute_simultaneous_movement(
+        ships,
+        {"a": parse_movement("1L1R")},
+        MAP_W,
+        MAP_H,
+        FixedRNG([1]),
+        wind_direction=WindDirection.N,
+    )
+    assert result.executed_movements["a"] == "1L1R"
+    assert updated["a"].facing == Facing.SE
+
+
+def test_without_wind_direction_the_speed_check_stays():
+    ships = {"a": make_ship("a", (5, 10), Facing.SE, speed=2)}
+    with pytest.raises(MovementExecutionError, match="exceeds battle sail speed"):
+        execute_simultaneous_movement(
+            ships, {"a": parse_movement("3")}, MAP_W, MAP_H, FixedRNG([1])
+        )

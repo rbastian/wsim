@@ -8,7 +8,7 @@ class ShipOrders(BaseModel):
 
     ship_id: str = Field(description="Ship identifier")
     movement_string: str = Field(
-        description="Movement notation (e.g., 'L1R1', '0', 'LLR2')",
+        description="Movement notation (e.g., 'L1R1', '0', '1L1R')",
         pattern=r"^[0-9LR]+$",  # Basic pattern validation: digits, L, R
     )
 
