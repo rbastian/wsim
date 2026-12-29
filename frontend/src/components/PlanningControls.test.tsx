@@ -85,3 +85,84 @@ describe("PlanningControls movement draft", () => {
     expect(input()).toHaveValue("R3");
   });
 });
+
+describe("PlanningControls wind attitude", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function input() {
+    return screen.getByRole("textbox", { name: "Movement orders input" });
+  }
+
+  function submitButton() {
+    return screen.getByRole("button", { name: "Submit movement orders" });
+  }
+
+  it("shows the attitude and allowance from the ship's facing and the wind", () => {
+    // Facing S with the wind from N: the wind is dead astern, attitude B, speed 4 - 1
+    const game = makeGame({ wind_direction: "N" });
+    game.ships.p1_frigate.facing = "S";
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    expect(screen.getByText("Attitude B: 3 movement factors")).toBeInTheDocument();
+  });
+
+  it("shows attitude A with the full battle sail speed", () => {
+    const game = makeGame();
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    expect(screen.getByText("Attitude A: 4 movement factors")).toBeInTheDocument();
+    expect(
+      screen.getByText("Each hex and each turn costs 1; one turn per hex; turning into the wind stops the ship.")
+    ).toBeInTheDocument();
+  });
+
+  it("shows an illegal order's reason and disables Submit", async () => {
+    const user = userEvent.setup();
+    const game = makeGame();
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    await user.type(input(), "ll1");
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveAttribute("id", "movement-validation");
+    expect(alert).toHaveTextContent("One turn per hex: move at least one hex between turns");
+    expect(input()).toHaveAttribute("aria-invalid", "true");
+    expect(submitButton()).toBeDisabled();
+    expect(screen.queryByText("Valid movement notation")).toBeNull();
+  });
+
+  it("refuses an order over the allowance", async () => {
+    const user = userEvent.setup();
+    const game = makeGame();
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    await user.type(input(), "5");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Attitude A allows 4 movement factors; this order uses 5");
+    expect(submitButton()).toBeDisabled();
+  });
+
+  it("submits a legal order", async () => {
+    expect(await submitTyped("L1R1")).toBe("L1R1");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows no attitude line for a fouled ship", () => {
+    const game = makeGame();
+    game.ships.p1_frigate.fouled = true;
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    expect(screen.getByText("Fouled: cannot move or turn")).toBeInTheDocument();
+    expect(screen.queryByText(/^Attitude /)).toBeNull();
+  });
+
+  it("shows no attitude line for a struck ship", () => {
+    const game = makeGame();
+    game.ships.p1_frigate.struck = true;
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    expect(screen.queryByText(/^Attitude /)).toBeNull();
+  });
+});
