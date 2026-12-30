@@ -13,6 +13,11 @@ vi.mock("../api/client");
 
 const mockedApi = vi.mocked(api);
 
+// The fire preview stays pending in these tests, so the combat controls show none
+beforeEach(() => {
+  mockedApi.getCombatPreview.mockReturnValue(new Promise(() => {}));
+});
+
 const CONNECTION_LOST = "Connection lost, retrying";
 const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
 const REFUSED = "Cannot resolve movement in phase combat";

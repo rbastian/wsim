@@ -5,6 +5,7 @@ import type {
   BroadsideArcResponse,
   CombatDoneRequest,
   CombatDoneResponse,
+  CombatPreviewResponse,
   CreateGameRequest,
   CreateGameResponse,
   FireBroadsideRequest,
@@ -171,6 +172,22 @@ export const api = {
         method: "POST",
         body: JSON.stringify(request),
       }
+    ),
+
+  // The Hit Table a broadside would roll on, without firing it
+  getCombatPreview: (
+    gameId: string,
+    turn: number,
+    shipId: string,
+    broadside: "L" | "R",
+    targetShipId: string
+  ) =>
+    fetchJson<CombatPreviewResponse>(
+      `/games/${gameId}/turns/${turn}/combat/preview?${new URLSearchParams({
+        ship_id: shipId,
+        broadside,
+        target_ship_id: targetShipId,
+      })}`
     ),
 
   finishCombat: (gameId: string, turn: number, side: Side) =>

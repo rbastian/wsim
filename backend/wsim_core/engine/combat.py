@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..models.common import AimPoint, Broadside, CrewQuality, GamePhase
 from ..models.events import EventLogEntry
-from ..models.game import HitResult, HitTableShift, PendingBroadside
+from ..models.game import BroadsideTable, HitResult, HitTableShift, PendingBroadside
 from ..models.ship import Ship
 from .arc import is_hex_in_broadside_arc, ship_range, side_facing
 from .rng import RNG
@@ -90,19 +90,23 @@ def can_reach(firing_ship: Ship, target_ship: Ship, broadside: Broadside) -> boo
     return guns_firing(firing_ship, broadside, ship_range(firing_ship, target_ship)) > 0
 
 
+def reach_refusal(firing_ship: Ship, target_ship: Ship, broadside: Broadside) -> str | None:
+    """Why no gun of the broadside can fire at a legal target, or None if one can."""
+    if can_reach(firing_ship, target_ship, broadside):
+        return None
+    return (
+        f"No guns can fire at range {ship_range(firing_ship, target_ship)}: "
+        f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
+    )
+
+
 def fire_refusal(
     firing_ship: Ship, target_ship: Ship, broadside: Broadside, aim: AimPoint
 ) -> str | None:
     """Why a broadside may not fire at a legal target with this aim, or None if it may."""
-    distance = ship_range(firing_ship, target_ship)
-    if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
+    if aim == AimPoint.HULL and ship_range(firing_ship, target_ship) > HULL_MAX_RANGE:
         return f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging"
-    if not can_reach(firing_ship, target_ship, broadside):
-        return (
-            f"No guns can fire at range {distance}: "
-            f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
-        )
-    return None
+    return reach_refusal(firing_ship, target_ship, broadside)
 
 
 def target_arcs_holding(target_ship: Ship, firing_ship: Ship) -> list[Broadside]:
@@ -142,31 +146,23 @@ def gun_hit_broadside(target_ship: Ship, firing_ship: Ship) -> Broadside:
     return Broadside.L
 
 
-def resolve_broadside_fire(
-    firing_ship: Ship,
-    target_ship: Ship,
-    broadside: Broadside,
-    aim: AimPoint,
-    rng: RNG,
-    hit_tables: HitTables,
-) -> HitResult:
-    """Resolve a broadside firing on the Hit Determination Table and Hit Tables 0-8.
+def broadside_table(
+    firing_ship: Ship, target_ship: Ship, broadside: Broadside, hit_tables: HitTables
+) -> BroadsideTable:
+    """The Hit Table a broadside would roll on, from the Hit Determination Table.
 
     Guns firing and range give the base Hit Table (the raking number for a rake that
     is not the Initial Broadside). Crew quality and the Initial Broadside shift it.
-    Below 0 is a miss with no roll; above 8 uses Table 8. One die on that table's
-    hull or rigging column gives the hits.
+    Below 0 is a miss (final_table None); above 8 uses Table 8.
 
     Args:
         firing_ship: Ship doing the firing
         target_ship: Target ship (a legal target of this broadside)
         broadside: Which broadside (L or R)
-        aim: Hull or rigging
-        rng: Random number generator
         hit_tables: Hit tables instance
 
     Returns:
-        HitResult with the table used and the hits rolled
+        BroadsideTable with the range, guns, rake, Initial Broadside and table numbers
     """
     distance = ship_range(firing_ship, target_ship)
     guns = guns_firing(firing_ship, broadside, distance)
@@ -187,22 +183,51 @@ def resolve_broadside_fire(
     shifts = [shift for shift in shifts if shift.value]
     number = base + sum(shift.value for shift in shifts)
 
-    final_table: int | None = None
-    die_roll: int | None = None
-    hits = {"hull": 0, "rigging": 0, "crew": 0, "guns": 0}
-    if number >= 0:
-        final_table = min(number, MAX_HIT_TABLE)
-        die_roll = rng.roll_d6()
-        hits = hit_tables.hits(final_table, aim, die_roll)
-
-    return HitResult(
+    return BroadsideTable(
         guns_firing=guns,
         range=distance,
         rake=rake,
         initial=initial,
         base_table=base,
         shifts=shifts,
-        final_table=final_table,
+        final_table=min(number, MAX_HIT_TABLE) if number >= 0 else None,
+    )
+
+
+def resolve_broadside_fire(
+    firing_ship: Ship,
+    target_ship: Ship,
+    broadside: Broadside,
+    aim: AimPoint,
+    rng: RNG,
+    hit_tables: HitTables,
+) -> HitResult:
+    """Resolve a broadside firing on the Hit Determination Table and Hit Tables 0-8.
+
+    The Hit Table comes from broadside_table. A miss rolls no die; otherwise one die
+    on that table's hull or rigging column gives the hits.
+
+    Args:
+        firing_ship: Ship doing the firing
+        target_ship: Target ship (a legal target of this broadside)
+        broadside: Which broadside (L or R)
+        aim: Hull or rigging
+        rng: Random number generator
+        hit_tables: Hit tables instance
+
+    Returns:
+        HitResult with the table used and the hits rolled
+    """
+    table = broadside_table(firing_ship, target_ship, broadside, hit_tables)
+
+    die_roll: int | None = None
+    hits = {"hull": 0, "rigging": 0, "crew": 0, "guns": 0}
+    if table.final_table is not None:
+        die_roll = rng.roll_d6()
+        hits = hit_tables.hits(table.final_table, aim, die_roll)
+
+    return HitResult(
+        **table.model_dump(),
         die_roll=die_roll,
         hull_hits=hits["hull"],
         rigging_hits=hits["rigging"],

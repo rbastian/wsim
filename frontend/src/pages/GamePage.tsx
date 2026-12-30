@@ -548,6 +548,7 @@ export function GamePage() {
             onHexClick={handleHexClick}
             onShipClick={handleShipClick}
             arcHexes={arcData?.arc_hexes}
+            arcShip={arcData ? selectedShip : null}
             shipsInArc={arcData?.ships_in_arc}
             validTargets={arcData?.valid_targets}
             selectedTargetId={selectedTargetId}

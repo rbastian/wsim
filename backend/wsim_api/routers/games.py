@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from wsim_core.engine.arc import get_broadside_arc_hexes
@@ -12,10 +12,12 @@ from wsim_core.engine.combat import (
     apply_pending_broadsides,
     broadside_fire_summary,
     broadside_guns,
+    broadside_table,
     can_fire_broadside,
     can_reach,
     fire_refusal,
     get_legal_targets,
+    reach_refusal,
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
@@ -37,7 +39,7 @@ from wsim_core.engine.victory import check_victory_condition, create_victory_eve
 from wsim_core.engine.wind import validate_movement_against_wind
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
-from wsim_core.models.game import Game, PendingBroadside, UnfoulingAttempt
+from wsim_core.models.game import BroadsideTable, Game, PendingBroadside, UnfoulingAttempt
 from wsim_core.models.orders import ShipOrders, TurnOrders
 from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
@@ -682,6 +684,105 @@ def _end_combat(game: Game, turn: int) -> list[EventLogEntry]:
     return events
 
 
+def _check_fire(
+    game_id: str, turn: int, ship_id: str, broadside_name: str, target_ship_id: str
+) -> tuple[Game, Ship, Broadside, Ship]:
+    """The checks of a broadside before it fires, shared by fire and preview.
+
+    Returns the game, the firing ship, the broadside and the target. Raises the
+    HTTPException that the fire endpoint gives when a check fails. The checks that
+    depend on aim and reach are fire_refusal's.
+    """
+    store = get_game_store()
+    game = store.get_game(game_id)
+
+    if game is None:
+        raise HTTPException(status_code=404, detail=f"Game '{game_id}' not found")
+
+    # Validate turn number
+    if turn != game.turn_number:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Turn mismatch: expected {game.turn_number}, got {turn}",
+        )
+
+    # Validate phase
+    if game.phase != GamePhase.COMBAT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot fire in phase {game.phase.value}",
+        )
+
+    if game.game_ended:
+        raise HTTPException(status_code=400, detail="The game has ended")
+
+    # Get firing ship
+    try:
+        firing_ship = game.get_ship(ship_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=f"Ship '{ship_id}' not found") from e
+
+    side = firing_ship.side.value
+    if game.combat_done[side]:
+        subject = side_subject(side, game.nationalities, "are", "is")
+        raise HTTPException(status_code=400, detail=f"{subject} done firing")
+
+    broadside = Broadside.L if broadside_name == "L" else Broadside.R
+
+    # Validate that the broadside can fire
+    if not can_fire_broadside(firing_ship, broadside):
+        reasons = []
+        if firing_ship.struck:
+            reasons.append("ship has struck")
+        load_state = firing_ship.load_L if broadside == Broadside.L else firing_ship.load_R
+        if load_state == LoadState.EMPTY:
+            reasons.append("broadside is not loaded")
+        if broadside_guns(firing_ship, broadside) <= 0:
+            reasons.append("no guns on this broadside")
+
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot fire broadside: {', '.join(reasons)}",
+        )
+
+    # Get legal targets using closest-target rule
+    legal_targets = get_legal_targets(
+        firing_ship,
+        game.ships,
+        broadside,
+        map_width=game.map_width,
+        map_height=game.map_height,
+    )
+
+    if not legal_targets:
+        raise HTTPException(
+            status_code=400,
+            detail="No legal targets in broadside arc",
+        )
+
+    # Validate that the requested target is legal
+    target_ship_ids = {ship.id for ship in legal_targets}
+    if target_ship_id not in target_ship_ids:
+        legal_names = [ship.name for ship in legal_targets]
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Target '{target_ship_id}' is not a legal target. "
+                f"Closest-target rule requires firing at one of: {', '.join(legal_names)}"
+            ),
+        )
+
+    # Get target ship
+    try:
+        target_ship = game.get_ship(target_ship_id)
+    except KeyError as e:
+        raise HTTPException(
+            status_code=404, detail=f"Target ship '{target_ship_id}' not found"
+        ) from e
+
+    return game, firing_ship, broadside, target_ship
+
+
 class FireBroadsideRequest(BaseModel):
     """Request to fire a ship's broadside."""
 
@@ -728,94 +829,10 @@ async def fire_broadside(
     Raises:
         HTTPException: If validation fails or firing is not legal
     """
-    store = get_game_store()
-    game = store.get_game(game_id)
-
-    if game is None:
-        raise HTTPException(status_code=404, detail=f"Game '{game_id}' not found")
-
-    # Validate turn number
-    if turn != game.turn_number:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Turn mismatch: expected {game.turn_number}, got {turn}",
-        )
-
-    # Validate phase
-    if game.phase != GamePhase.COMBAT:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot fire in phase {game.phase.value}",
-        )
-
-    if game.game_ended:
-        raise HTTPException(status_code=400, detail="The game has ended")
-
-    # Get firing ship
-    try:
-        firing_ship = game.get_ship(request.ship_id)
-    except KeyError as e:
-        raise HTTPException(status_code=404, detail=f"Ship '{request.ship_id}' not found") from e
-
-    side = firing_ship.side.value
-    if game.combat_done[side]:
-        subject = side_subject(side, game.nationalities, "are", "is")
-        raise HTTPException(status_code=400, detail=f"{subject} done firing")
-
-    # Parse broadside and aim
-    broadside = Broadside.L if request.broadside == "L" else Broadside.R
-    aim = AimPoint.HULL if request.aim == "hull" else AimPoint.RIGGING
-
-    # Validate that the broadside can fire
-    if not can_fire_broadside(firing_ship, broadside):
-        reasons = []
-        if firing_ship.struck:
-            reasons.append("ship has struck")
-        load_state = firing_ship.load_L if broadside == Broadside.L else firing_ship.load_R
-        if load_state == LoadState.EMPTY:
-            reasons.append("broadside is not loaded")
-        if broadside_guns(firing_ship, broadside) <= 0:
-            reasons.append("no guns on this broadside")
-
-        raise HTTPException(
-            status_code=400,
-            detail=f"Cannot fire broadside: {', '.join(reasons)}",
-        )
-
-    # Get legal targets using closest-target rule
-    legal_targets = get_legal_targets(
-        firing_ship,
-        game.ships,
-        broadside,
-        map_width=game.map_width,
-        map_height=game.map_height,
+    game, firing_ship, broadside, target_ship = _check_fire(
+        game_id, turn, request.ship_id, request.broadside, request.target_ship_id
     )
-
-    if not legal_targets:
-        raise HTTPException(
-            status_code=400,
-            detail="No legal targets in broadside arc",
-        )
-
-    # Validate that the requested target is legal
-    target_ship_ids = {ship.id for ship in legal_targets}
-    if request.target_ship_id not in target_ship_ids:
-        legal_names = [ship.name for ship in legal_targets]
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Target '{request.target_ship_id}' is not a legal target. "
-                f"Closest-target rule requires firing at one of: {', '.join(legal_names)}"
-            ),
-        )
-
-    # Get target ship
-    try:
-        target_ship = game.get_ship(request.target_ship_id)
-    except KeyError as e:
-        raise HTTPException(
-            status_code=404, detail=f"Target ship '{request.target_ship_id}' not found"
-        ) from e
+    aim = AimPoint.HULL if request.aim == "hull" else AimPoint.RIGGING
 
     refusal = fire_refusal(firing_ship, target_ship, broadside, aim)
     if refusal is not None:
@@ -874,6 +891,38 @@ async def fire_broadside(
     _save_change(game)
 
     return FireBroadsideResponse(state=game, events=[event])
+
+
+class CombatPreviewResponse(BroadsideTable):
+    """The Hit Table a broadside would roll on, without firing it."""
+
+
+@router.get("/{game_id}/turns/{turn}/combat/preview", response_model=CombatPreviewResponse)
+async def preview_broadside(
+    game_id: str,
+    turn: int,
+    ship_id: str = Query(description="ID of the ship firing"),
+    broadside: str = Query(description="Which broadside (L or R)", pattern="^(L|R)$"),
+    target_ship_id: str = Query(description="ID of the target ship"),
+) -> CombatPreviewResponse:
+    """Give the range, guns, rake, Initial Broadside and Hit Table of a broadside.
+
+    Uses the same checks and engine code as fire, but rolls no die and changes
+    nothing: the broadside stays loaded and keeps its Initial Broadside. Aim does
+    not change the table, so of fire's refusals only the reach refusal applies.
+
+    Raises:
+        HTTPException: The 404s and 400s that fire gives for the same broadside
+    """
+    _, firing_ship, broadside_enum, target_ship = _check_fire(
+        game_id, turn, ship_id, broadside, target_ship_id
+    )
+    refusal = reach_refusal(firing_ship, target_ship, broadside_enum)
+    if refusal is not None:
+        raise HTTPException(status_code=400, detail=refusal)
+
+    table = broadside_table(firing_ship, target_ship, broadside_enum, HitTables())
+    return CombatPreviewResponse(**table.model_dump())
 
 
 class CombatDoneRequest(BaseModel):

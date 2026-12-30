@@ -100,11 +100,8 @@ export interface HitTableShift {
   value: number;
 }
 
-export interface PendingBroadside {
-  firing_ship_id: string;
-  broadside: Broadside;
-  target_ship_id: string;
-  aim: AimPoint;
+// The Hit Table a broadside rolls on, worked out before any die is rolled
+export interface BroadsideTable {
   guns_firing: number;
   range: number;
   rake: boolean;
@@ -112,6 +109,13 @@ export interface PendingBroadside {
   base_table: number;
   shifts: HitTableShift[];
   final_table: number | null; // null: an automatic miss
+}
+
+export interface PendingBroadside extends BroadsideTable {
+  firing_ship_id: string;
+  broadside: Broadside;
+  target_ship_id: string;
+  aim: AimPoint;
   die_roll: number | null;
   hull_hits: number;
   rigging_hits: number;
@@ -297,3 +301,6 @@ export interface BroadsideArcResponse {
   valid_targets: string[];
   closest_distance: number | null;
 }
+
+// The Hit Table a broadside would roll on, from the combat preview endpoint
+export type CombatPreviewResponse = BroadsideTable;

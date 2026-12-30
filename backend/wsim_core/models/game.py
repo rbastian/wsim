@@ -25,8 +25,8 @@ class HitTableShift(BaseModel):
     value: int = Field(description="Shift to the Hit Table number")
 
 
-class HitResult(BaseModel):
-    """What one broadside rolled: the Hit Table used and the hits it gave."""
+class BroadsideTable(BaseModel):
+    """The Hit Table a broadside rolls on, worked out before any die is rolled."""
 
     guns_firing: int = Field(ge=0, description="Guns firing (long guns, plus carronades at 1-2)")
     range: int = Field(ge=0, description="Range in hexes, ship to ship")
@@ -35,6 +35,11 @@ class HitResult(BaseModel):
     base_table: int = Field(description="Hit Table number from the Hit Determination Table")
     shifts: list[HitTableShift] = Field(default_factory=list, description="Non-zero shifts")
     final_table: int | None = Field(description="Hit Table rolled on (0-8); None is a miss")
+
+
+class HitResult(BroadsideTable):
+    """What one broadside rolled: the Hit Table used and the hits it gave."""
+
     die_roll: int | None = Field(description="Die rolled on the Hit Table; None on a miss")
     hull_hits: int = Field(ge=0, description="Hull hits")
     rigging_hits: int = Field(ge=0, description="Rigging hits")

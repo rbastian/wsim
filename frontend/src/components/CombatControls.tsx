@@ -2,10 +2,20 @@
 // Provides broadside selector, target selector, aim point selector, and fire button
 // Styled with combat red theme and period typography per UX_REDESIGN.md Phase 4, Bead 8
 
-import { useState, useEffect } from "react";
-import type { Ship, Game, Broadside, AimPoint, BroadsideArcResponse } from "../types/game";
+import { useState, useEffect, useRef } from "react";
+import type {
+  Ship,
+  Game,
+  Broadside,
+  AimPoint,
+  BroadsideArcResponse,
+  CombatPreviewResponse,
+} from "../types/game";
 import { api } from "../api/client";
+import { shipRange } from "../utils/hexDistance";
 import { sideSubject } from "../utils/nations";
+import { HULL_MAX_RANGE } from "../utils/rangeBands";
+import { RangeBandLegend } from "./RangeBandLegend";
 
 interface CombatControlsProps {
   ship: Ship;
@@ -25,16 +35,22 @@ function isBroadsideLoaded(ship: Ship, broadside: Broadside): boolean {
   return loadState === "R"; // R = Roundshot (loaded)
 }
 
-// Calculate distance between two hex coordinates
-function hexDistance(a: { col: number; row: number }, b: { col: number; row: number }): number {
-  const axialA = { q: a.col - Math.floor(a.row / 2), r: a.row };
-  const axialB = { q: b.col - Math.floor(b.row / 2), r: b.row };
+// The preview line, worded like the broadside_fire log line, for example
+// 'Range 3, 10 guns, Table 2 (base 1, Crack +1), raking'
+function previewText(preview: CombatPreviewResponse): string {
+  const number = preview.base_table + preview.shifts.reduce((sum, shift) => sum + shift.value, 0);
+  const head = `Range ${preview.range}, ${preview.guns_firing} guns`;
+  if (preview.final_table === null) return `${head}, Table ${number}: automatic miss`;
 
+  const parts = [
+    `base ${preview.base_table}`,
+    ...preview.shifts.map((shift) => `${shift.label} ${shift.value > 0 ? "+" : ""}${shift.value}`),
+  ];
+  if (number > preview.final_table) parts.push(`capped at ${preview.final_table}`);
   return (
-    (Math.abs(axialA.q - axialB.q) +
-      Math.abs(axialA.q + axialA.r - axialB.q - axialB.r) +
-      Math.abs(axialA.r - axialB.r)) /
-    2
+    `${head}, Table ${preview.final_table} (${parts.join(", ")})` +
+    (preview.rake ? ", raking" : "") +
+    (preview.initial ? ", initial broadside" : "")
   );
 }
 
@@ -53,6 +69,10 @@ export function CombatControls({
   const [selectedAim, setSelectedAim] = useState<AimPoint>("hull");
   const [firing, setFiring] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The preview of the chosen broadside and target
+  const [preview, setPreview] = useState<CombatPreviewResponse | null>(null);
+  // Counts preview requests; a response whose number is no longer current is dropped
+  const previewRequestRef = useRef(0);
 
   // Reset selections when ship changes
   useEffect(() => {
@@ -81,6 +101,20 @@ export function CombatControls({
       onTargetSelected(selectedTarget);
     }
   }, [selectedTarget, onTargetSelected]);
+
+  // Fetch the preview when a broadside and target are chosen; a poll does not fetch it again
+  useEffect(() => {
+    const requestId = ++previewRequestRef.current;
+    // The old preview must not show while a new one loads or after it fails
+    setPreview(null);
+    if (!selectedBroadside || !selectedTarget) return;
+    api
+      .getCombatPreview(game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget)
+      .then((data) => {
+        if (requestId === previewRequestRef.current) setPreview(data);
+      })
+      .catch((err) => console.error("Failed to fetch combat preview:", err));
+  }, [game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget]);
 
   const handleBroadsideSelect = (broadside: Broadside) => {
     if (!isBroadsideLoaded(ship, broadside)) return;
@@ -150,19 +184,41 @@ export function CombatControls({
     );
   }
 
-  // Get target ships from arc data
-  const targetShips =
+  // Get target ships from arc data, by the same ship-to-ship range as the gunnery tables
+  const shipsInArc =
     selectedBroadside && arcData
       ? arcData.ships_in_arc
           .filter((shipId) => game.ships[shipId])
           .map((shipId) => {
             const targetShip = game.ships[shipId];
             const isValid = arcData.valid_targets.includes(shipId);
-            const distance = hexDistance(ship.bow_hex, targetShip.bow_hex);
+            const distance = shipRange(ship, targetShip);
             return { ship: targetShip, distance, isValid };
           })
           .sort((a, b) => a.distance - b.distance)
       : [];
+  const nearestValid = Math.min(
+    ...shipsInArc.filter((target) => target.isValid).map((target) => target.distance)
+  );
+  // Why a ship in the arc is not a valid target
+  const targetShips = shipsInArc.map((target) => {
+    let reason: string | null = null;
+    if (!target.isValid) {
+      if (target.distance > nearestValid) reason = "Not closest target";
+      else if (target.ship.side !== ship.side && !target.ship.struck)
+        reason = "Out of reach of this broadside";
+      else reason = "Not a valid target";
+    }
+    return { ...target, reason };
+  });
+
+  const targetRange = targetShips.find((target) => target.ship.id === selectedTarget)?.distance;
+  const riggingOnly = targetRange !== undefined && targetRange > HULL_MAX_RANGE;
+
+  const handleTargetSelect = (targetId: string, distance: number) => {
+    setSelectedTarget(targetId);
+    if (distance > HULL_MAX_RANGE) setSelectedAim("rigging");
+  };
 
   return (
     <section
@@ -380,6 +436,9 @@ export function CombatControls({
         </button>
       </div>
 
+      {/* The arc on the map is shaded in these range bands */}
+      {selectedBroadside && <RangeBandLegend />}
+
       {/* Target Selector */}
       {selectedBroadside && (
         <div
@@ -424,13 +483,13 @@ export function CombatControls({
                 gap: "8px",
               }}
             >
-              {targetShips.map(({ ship: targetShip, distance, isValid }) => (
+              {targetShips.map(({ ship: targetShip, distance, isValid, reason }) => (
                 <button
                   className="target-item"
                   key={targetShip.id}
-                  onClick={() => isValid && setSelectedTarget(targetShip.id)}
+                  onClick={() => isValid && handleTargetSelect(targetShip.id, distance)}
                   disabled={!isValid}
-                  aria-label={`Target ${targetShip.name}, ${distance} hexes away, Hull ${targetShip.hull}, Rigging ${targetShip.rigging}${isValid ? ', valid target' : ', not valid - not closest'}`}
+                  aria-label={`Target ${targetShip.name}, ${distance} hexes away, Hull ${targetShip.hull}, Rigging ${targetShip.rigging}${reason ? `, not valid - ${reason.toLowerCase()}` : ', valid target'}`}
                   aria-pressed={selectedTarget === targetShip.id}
                   style={{
                     padding: "12px",
@@ -500,7 +559,7 @@ export function CombatControls({
                   >
                     Hull: {targetShip.hull} | Rigging: {targetShip.rigging}
                   </div>
-                  {!isValid && (
+                  {reason && (
                     <div
                       style={{
                         fontSize: "10px",
@@ -509,7 +568,7 @@ export function CombatControls({
                         fontStyle: "italic",
                       }}
                     >
-                      Not closest target
+                      {reason}
                     </div>
                   )}
                 </button>
@@ -540,6 +599,8 @@ export function CombatControls({
               role="radio"
               aria-checked={selectedAim === "hull"}
               onClick={() => setSelectedAim("hull")}
+              disabled={riggingOnly}
+              aria-describedby={riggingOnly ? "rigging-only-note" : undefined}
               style={{
                 flex: 1,
                 padding: "12px",
@@ -554,7 +615,8 @@ export function CombatControls({
                     ? "2px solid #a74a4a"
                     : "2px solid #8b7355",
                 borderRadius: "4px",
-                cursor: "pointer",
+                cursor: riggingOnly ? "not-allowed" : "pointer",
+                opacity: riggingOnly ? 0.4 : 1,
                 transition: "all 0.2s",
               }}
             >
@@ -586,7 +648,26 @@ export function CombatControls({
               Rigging
             </button>
           </div>
+          {riggingOnly && (
+            <p
+              id="rigging-only-note"
+              style={{ margin: "8px 0 0 0", fontSize: "12px", color: "#5a4a3a", fontStyle: "italic" }}
+            >
+              Rigging only beyond range {HULL_MAX_RANGE}
+            </p>
+          )}
         </div>
+      )}
+
+      {/* What the broadside will roll on */}
+      {preview && (
+        <p
+          id="combat-preview"
+          aria-live="polite"
+          style={{ margin: "12px 0 0 0", fontSize: "13px", color: "#2c1810", fontWeight: 600 }}
+        >
+          {previewText(preview)}
+        </p>
       )}
 
       {/* Error Message */}
