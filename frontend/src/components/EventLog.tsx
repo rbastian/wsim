@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import type { EventLogEntry, GamePhase } from "../types/game";
+import { isRakingShot } from "../utils/rake";
 
 interface EventLogProps {
   events: EventLogEntry[];
@@ -246,12 +247,9 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
                           <span style={tagStyle}>
                             {event.event_type}
                           </span>
-                          {event.event_type === "broadside_fire" &&
-                            fireTags(event.metadata).map((tag) => (
-                              <span key={tag} style={tagStyle}>
-                                {tag}
-                              </span>
-                            ))}
+                          {event.event_type === "broadside_fire" && fireTag(event.metadata) && (
+                            <span style={tagStyle}>{fireTag(event.metadata)}</span>
+                          )}
                         </div>
 
                         {/* Summary */}
@@ -315,18 +313,12 @@ const tagStyle = {
   fontSize: "10px",
 };
 
-// A broadside rolls the raking number only when it rakes and is not an initial
-// broadside, which rolls the plain number with the initial shift instead.
-function isRakingShot(metadata?: Record<string, unknown>): boolean {
-  return metadata?.rake === true && metadata.initial !== true;
-}
-
-// The tags of a broadside_fire card: "Rake" for a raking shot, "Initial broadside"
-// for an initial broadside.
-function fireTags(metadata?: Record<string, unknown>): string[] {
-  if (isRakingShot(metadata)) return ["Rake"];
-  if (metadata?.initial === true) return ["Initial broadside"];
-  return [];
+// The tag of a broadside_fire card: "Rake" for a raking shot, "Initial broadside"
+// for an initial broadside, else none
+function fireTag(metadata?: Record<string, unknown>): string | null {
+  if (isRakingShot(metadata)) return "Rake";
+  if (metadata?.initial === true) return "Initial broadside";
+  return null;
 }
 
 // The Hit Table a broadside rolled on, or "Automatic miss"; null when the metadata

@@ -6,6 +6,7 @@ import type { HexLayout } from '../types/hex';
 import { hexToPixel } from '../types/hex';
 import { FACING_SCREEN_ANGLES } from '../types/facing';
 import { getShipColor } from '../utils/sideColor';
+import { RAKE_RED } from '../utils/rake';
 
 interface ShipProps {
   ship: ShipData;
@@ -291,7 +292,7 @@ export function Ship({
             width={layout.hexSize * 0.9}
             height={layout.hexSize * 0.4}
             rx={3}
-            fill="#a73a3a"
+            fill={RAKE_RED}
             stroke="#ffffff"
             strokeWidth={1}
           />

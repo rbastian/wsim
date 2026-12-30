@@ -15,6 +15,7 @@ import { api } from "../api/client";
 import { shipRange } from "../utils/hexDistance";
 import { sideSubject } from "../utils/nations";
 import { HULL_MAX_RANGE } from "../utils/rangeBands";
+import { isRakingShot, RAKE_RED } from "../utils/rake";
 import { RangeBandLegend } from "./RangeBandLegend";
 
 interface CombatControlsProps {
@@ -55,15 +56,9 @@ function previewText(preview: CombatPreviewResponse): string {
   );
 }
 
-// An initial broadside that rakes rolls the plain number with the initial shift,
-// so only a rake that is not an initial broadside uses the raking number.
-function isRakingShot(preview: CombatPreviewResponse): boolean {
-  return preview.rake && !preview.initial;
-}
-
 const tagStyle = {
   padding: "1px 5px",
-  background: "#a73a3a",
+  background: RAKE_RED,
   color: "white",
   borderRadius: "3px",
   fontSize: "10px",
