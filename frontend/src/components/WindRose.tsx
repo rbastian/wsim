@@ -38,7 +38,7 @@ export function WindRose({ direction, size = 60, heading }: WindRoseProps) {
     (heading ? `, ${heading.name} heading ${heading.facing}, attitude ${heading.attitude}` : '');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+    <div className="wind-rose" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
       <div className="wind-rose-container" style={{ width: size, height: size, flexShrink: 0 }}>
       <svg
         width="100%"

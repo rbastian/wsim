@@ -76,6 +76,19 @@
     height: 50px !important;
   }
 
+  /* A narrow caption that wraps, so the controls to its right stay on the bar */
+  .wind-rose {
+    gap: 4px !important;
+  }
+
+  .wind-rose-caption {
+    max-width: 64px;
+    font-size: 10px !important;
+    letter-spacing: 0 !important;
+    line-height: 1.2 !important;
+    white-space: normal !important;
+  }
+
   .turn-number {
     font-size: 20px !important;
   }
