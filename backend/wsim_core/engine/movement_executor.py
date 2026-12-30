@@ -274,7 +274,9 @@ def cut_at_map_exit(
                 return parse_movement(_steps_to_notation(kept)), True
             bow = next_bow
         else:
-            facing = turn_left(facing) if step == MovementActionType.TURN_LEFT else turn_right(facing)
+            facing = (
+                turn_left(facing) if step == MovementActionType.TURN_LEFT else turn_right(facing)
+            )
             if get_adjacent_hex_on_map(bow, opposite_facing(facing), map_width, map_height) is None:
                 raise MovementExecutionError(
                     f"{ship.name}: a turn here would swing the stern off the map"
