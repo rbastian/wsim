@@ -227,6 +227,45 @@ describe("CombatControls fire preview", () => {
     expect(await screen.findByText("Range 9, 10 guns, Table -1: automatic miss")).toBeInTheDocument();
   });
 
+  it("keeps the raking context on a raking automatic miss", async () => {
+    mockedApi.getCombatPreview.mockResolvedValue(
+      preview({ range: 4, guns_firing: 2, rake: true, base_table: -3, final_table: null })
+    );
+    renderControls([vengeur], arc([vengeur], [vengeur], [vengeur]));
+
+    await selectTarget("Vengeur");
+
+    expect(
+      await screen.findByText("Range 4, 2 guns, Table -2: automatic miss, raking")
+    ).toBeInTheDocument();
+    expect(screen.getByText("RAKE")).toBeInTheDocument();
+  });
+
+  it("keeps the rake bonus note on a raking initial automatic miss", async () => {
+    mockedApi.getCombatPreview.mockResolvedValue(
+      preview({
+        range: 4,
+        guns_firing: 2,
+        rake: true,
+        initial: true,
+        base_table: -2,
+        shifts: [{ label: "Initial broadside", value: 1 }],
+        final_table: null,
+      })
+    );
+    renderControls([vengeur], arc([vengeur], [vengeur], [vengeur]));
+
+    await selectTarget("Vengeur");
+
+    expect(
+      await screen.findByText(
+        "Range 4, 2 guns, Table -1: automatic miss, initial broadside " +
+          "(rake bonus not used: initial broadside)"
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("RAKE")).not.toBeInTheDocument();
+  });
+
   it("shows nothing when the preview fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mockedApi.getCombatPreview.mockRejectedValue(new Error("Server down"));

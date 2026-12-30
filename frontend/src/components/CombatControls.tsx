@@ -41,19 +41,18 @@ function isBroadsideLoaded(ship: Ship, broadside: Broadside): boolean {
 function previewText(preview: CombatPreviewResponse): string {
   const number = preview.base_table + preview.shifts.reduce((sum, shift) => sum + shift.value, 0);
   const head = `Range ${preview.range}, ${preview.guns_firing} guns`;
-  if (preview.final_table === null) return `${head}, Table ${number}: automatic miss`;
+  const context =
+    (isRakingShot(preview) ? ", raking" : "") +
+    (preview.initial ? ", initial broadside" : "") +
+    (preview.rake && preview.initial ? " (rake bonus not used: initial broadside)" : "");
+  if (preview.final_table === null) return `${head}, Table ${number}: automatic miss${context}`;
 
   const parts = [
     `base ${preview.base_table}`,
     ...preview.shifts.map((shift) => `${shift.label} ${shift.value > 0 ? "+" : ""}${shift.value}`),
   ];
   if (number > preview.final_table) parts.push(`capped at ${preview.final_table}`);
-  return (
-    `${head}, Table ${preview.final_table} (${parts.join(", ")})` +
-    (isRakingShot(preview) ? ", raking" : "") +
-    (preview.initial ? ", initial broadside" : "") +
-    (preview.rake && preview.initial ? " (rake bonus not used: initial broadside)" : "")
-  );
+  return `${head}, Table ${preview.final_table} (${parts.join(", ")})${context}`;
 }
 
 const tagStyle = {
