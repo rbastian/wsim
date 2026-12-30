@@ -8,7 +8,7 @@ from wsim_api.routers.games import auto_submit_struck_sides
 from wsim_api.store import get_game_store
 from wsim_core.engine.arc import ship_range
 from wsim_core.engine.collision import CollisionRecord
-from wsim_core.engine.combat import HitResult
+from wsim_core.engine.combat import HitResult, is_rake
 from wsim_core.engine.movement_executor import calculate_stern_from_bow
 from wsim_core.models.common import Facing, GamePhase, LoadState, WindDirection
 from wsim_core.models.hex import HexCoord
@@ -728,6 +728,21 @@ class TestGetBroadsideArc:
         assert "ships_in_arc" in data
         assert "valid_targets" in data
         assert "closest_distance" in data
+
+    @pytest.mark.parametrize(("facing", "raked"), [(Facing.SE, True), (Facing.N, False)])
+    def test_arc_lists_raking_targets_with_the_engine_rake_rule(
+        self, facing: Facing, raked: bool
+    ) -> None:
+        game_id = frigates_in_combat()
+        place_ship(game_id, "p2_frigate_1", (8, 10), facing)
+        game = get_game_store().get_game(game_id)
+        assert game is not None
+        assert is_rake(game.ships["p1_frigate_1"], game.ships["p2_frigate_1"]) is raked
+
+        data = client.get(f"/games/{game_id}/ships/p1_frigate_1/broadside/L/arc").json()
+
+        assert data["valid_targets"] == ["p2_frigate_1"]
+        assert data["raking_targets"] == (["p2_frigate_1"] if raked else [])
 
     def test_get_broadside_arc_game_not_found(self) -> None:
         """Test getting broadside arc for non-existent game."""

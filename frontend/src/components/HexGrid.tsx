@@ -28,6 +28,8 @@ interface HexGridProps {
   arcShip?: ShipData | null;
   shipsInArc?: string[];
   validTargets?: string[];
+  // Valid targets that the selected broadside would rake
+  rakeTargets?: string[];
   selectedTargetId?: string | null;
   pathPreviewHexes?: [number, number][];
   readyShips?: Set<string>;
@@ -58,6 +60,7 @@ export function HexGrid({
   arcShip = null,
   shipsInArc = [],
   validTargets = [],
+  rakeTargets = [],
   selectedTargetId = null,
   pathPreviewHexes = [],
   readyShips = new Set(),
@@ -143,6 +146,7 @@ export function HexGrid({
 
   // Create a set of valid targets for quick lookup
   const validTargetSet = useMemo(() => new Set(validTargets), [validTargets]);
+  const rakeTargetSet = useMemo(() => new Set(rakeTargets), [rakeTargets]);
 
   // Create a set of ships in arc for quick lookup
   const shipsInArcSet = useMemo(() => new Set(shipsInArc), [shipsInArc]);
@@ -292,6 +296,7 @@ export function HexGrid({
             isReady={isReady}
             showReadiness={showReadiness}
             isSelectedTarget={isSelectedTarget}
+            canBeRaked={rakeTargetSet.has(ship.id)}
             partnerNames={fouledPartners[ship.id]}
             sideLabel={sideLabels[ship.side]}
           />

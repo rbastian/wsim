@@ -379,6 +379,7 @@ describe("GamePage event log", () => {
       arc_hexes: [],
       ships_in_arc: ["p2_frigate"],
       valid_targets: ["p2_frigate"],
+      raking_targets: [],
       closest_distance: 2,
     });
     mockedApi.fireBroadside.mockResolvedValue({ state: fired, events: [] });
@@ -426,6 +427,7 @@ describe("GamePage event log", () => {
       arc_hexes: [hex],
       ships_in_arc: ["p2_frigate"],
       valid_targets: ["p2_frigate"],
+      raking_targets: [],
       closest_distance: 2,
     });
     const late: { resolve: (() => void) | null } = { resolve: null };
@@ -550,6 +552,7 @@ describe("GamePage event log", () => {
       arc_hexes: [],
       ships_in_arc: ["p2_frigate"],
       valid_targets: ["p2_frigate"],
+      raking_targets: [],
       closest_distance: 2,
     });
     mockedApi.fireBroadside.mockResolvedValue({ state: after, events: [] });
@@ -704,6 +707,7 @@ describe("GamePage after the game ends", () => {
             arc_hexes: [[5, 3]],
             ships_in_arc: ["p2_frigate"],
             valid_targets: ["p2_frigate"],
+            raking_targets: [],
             closest_distance: 2,
           })
         : new Promise((resolve) => {
@@ -712,6 +716,7 @@ describe("GamePage after the game ends", () => {
                 arc_hexes: [[5, 4]],
                 ships_in_arc: ["p2_frigate"],
                 valid_targets: ["p2_frigate"],
+                raking_targets: [],
                 closest_distance: 2,
               });
           })
@@ -834,6 +839,7 @@ describe("GamePage ship selection", () => {
               arc_hexes: [[5, 3]],
               ships_in_arc: ["p2_frigate"],
               valid_targets: ["p2_frigate"],
+              raking_targets: [],
               closest_distance: 2,
             })
           );
@@ -870,6 +876,7 @@ describe("GamePage ship selection", () => {
       arc_hexes: [[5, 3]],
       ships_in_arc: ["p2_frigate"],
       valid_targets: ["p2_frigate"],
+      raking_targets: [],
       closest_distance: 2,
     });
     mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat" }));
@@ -906,6 +913,7 @@ describe("GamePage ship selection", () => {
             arc_hexes: [[5, 3]],
             ships_in_arc: ["p2_frigate"],
             valid_targets: ["p2_frigate"],
+            raking_targets: [],
             closest_distance: 2,
           })
         : new Promise((resolve) => {
@@ -914,6 +922,7 @@ describe("GamePage ship selection", () => {
                 arc_hexes: [[3, 3]],
                 ships_in_arc: ["p1_frigate"],
                 valid_targets: ["p1_frigate"],
+                raking_targets: [],
                 closest_distance: 2,
               });
           })

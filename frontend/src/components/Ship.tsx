@@ -18,6 +18,8 @@ interface ShipProps {
   // Readiness indicators belong to the planning phase only
   showReadiness?: boolean;
   isSelectedTarget?: boolean;
+  // The selected broadside would rake this ship
+  canBeRaked?: boolean;
   // Names of the ships this ship is fouled with
   partnerNames?: string[];
   // The side's name for screen readers, e.g. 'British'; defaults to P1 or P2
@@ -99,6 +101,7 @@ export function Ship({
   isReady: isReadyProp = false,
   showReadiness = true,
   isSelectedTarget = false,
+  canBeRaked = false,
   partnerNames = [],
   sideLabel = ship.side,
   onKeyDown,
@@ -156,7 +159,7 @@ export function Ship({
       onMouseLeave={() => setIsHovered(false)}
       tabIndex={0}
       role="button"
-      aria-label={`${ship.name}, ${sideLabel}, Hull ${ship.hull}${partnerNames.length > 0 ? `, fouled with ${partnerNames.join(', ')}` : ''}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}`}
+      aria-label={`${ship.name}, ${sideLabel}, Hull ${ship.hull}${partnerNames.length > 0 ? `, fouled with ${partnerNames.join(', ')}` : ''}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}${canBeRaked ? ', can be raked' : ''}`}
       aria-pressed={isSelected}
       style={{
         cursor: 'pointer',
@@ -278,6 +281,33 @@ export function Ship({
       >
         {ship.name}
       </text>
+
+      {/* Rake marker below the ship's midpoint */}
+      {canBeRaked && (
+        <g style={{ pointerEvents: 'none', userSelect: 'none' }}>
+          <rect
+            x={midX - layout.hexSize * 0.45}
+            y={midY + layout.hexSize * 0.5}
+            width={layout.hexSize * 0.9}
+            height={layout.hexSize * 0.4}
+            rx={3}
+            fill="#a73a3a"
+            stroke="#ffffff"
+            strokeWidth={1}
+          />
+          <text
+            x={midX}
+            y={midY + layout.hexSize * 0.7}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fill="#ffffff"
+            fontSize={layout.hexSize * 0.28}
+            fontWeight="bold"
+          >
+            Rake
+          </text>
+        </g>
+      )}
 
       {/* Ready badge - checkmark at stern */}
       {isReady && !ship.struck && (

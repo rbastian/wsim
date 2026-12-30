@@ -49,10 +49,27 @@ function previewText(preview: CombatPreviewResponse): string {
   if (number > preview.final_table) parts.push(`capped at ${preview.final_table}`);
   return (
     `${head}, Table ${preview.final_table} (${parts.join(", ")})` +
-    (preview.rake ? ", raking" : "") +
-    (preview.initial ? ", initial broadside" : "")
+    (isRakingShot(preview) ? ", raking" : "") +
+    (preview.initial ? ", initial broadside" : "") +
+    (preview.rake && preview.initial ? " (rake bonus not used: initial broadside)" : "")
   );
 }
+
+// An initial broadside that rakes rolls the plain number with the initial shift,
+// so only a rake that is not an initial broadside uses the raking number.
+function isRakingShot(preview: CombatPreviewResponse): boolean {
+  return preview.rake && !preview.initial;
+}
+
+const tagStyle = {
+  padding: "1px 5px",
+  background: "#a73a3a",
+  color: "white",
+  borderRadius: "3px",
+  fontSize: "10px",
+  fontWeight: 700,
+  letterSpacing: "0.5px",
+};
 
 export function CombatControls({
   ship,
@@ -192,8 +209,9 @@ export function CombatControls({
           .map((shipId) => {
             const targetShip = game.ships[shipId];
             const isValid = arcData.valid_targets.includes(shipId);
+            const isRake = arcData.raking_targets.includes(shipId);
             const distance = shipRange(ship, targetShip);
-            return { ship: targetShip, distance, isValid };
+            return { ship: targetShip, distance, isValid, isRake };
           })
           .sort((a, b) => a.distance - b.distance)
       : [];
@@ -483,13 +501,13 @@ export function CombatControls({
                 gap: "8px",
               }}
             >
-              {targetShips.map(({ ship: targetShip, distance, isValid, reason }) => (
+              {targetShips.map(({ ship: targetShip, distance, isValid, isRake, reason }) => (
                 <button
                   className="target-item"
                   key={targetShip.id}
                   onClick={() => isValid && handleTargetSelect(targetShip.id, distance)}
                   disabled={!isValid}
-                  aria-label={`Target ${targetShip.name}, ${distance} hexes away, Hull ${targetShip.hull}, Rigging ${targetShip.rigging}${reason ? `, not valid - ${reason.toLowerCase()}` : ', valid target'}`}
+                  aria-label={`Target ${targetShip.name}, ${distance} hexes away, Hull ${targetShip.hull}, Rigging ${targetShip.rigging}${reason ? `, not valid - ${reason.toLowerCase()}` : ', valid target'}${isRake ? ", rake" : ""}`}
                   aria-pressed={selectedTarget === targetShip.id}
                   style={{
                     padding: "12px",
@@ -540,6 +558,7 @@ export function CombatControls({
                       }}
                     >
                       {targetShip.name}
+                      {isRake && <span style={{ ...tagStyle, marginLeft: "6px" }}>Rake</span>}
                     </span>
                     <span
                       style={{
@@ -666,7 +685,8 @@ export function CombatControls({
           aria-live="polite"
           style={{ margin: "12px 0 0 0", fontSize: "13px", color: "#2c1810", fontWeight: 600 }}
         >
-          {previewText(preview)}
+          {isRakingShot(preview) && <span style={{ ...tagStyle, marginRight: "6px" }}>RAKE</span>}
+          <span>{previewText(preview)}</span>
         </p>
       )}
 

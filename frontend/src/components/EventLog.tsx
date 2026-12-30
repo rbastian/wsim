@@ -243,17 +243,15 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
                           >
                             {event.phase}
                           </span>
-                          <span
-                            style={{
-                              padding: "2px 6px",
-                              backgroundColor: "rgba(139, 125, 107, 0.2)",
-                              color: "#4a3a2a",
-                              borderRadius: "3px",
-                              fontSize: "10px",
-                            }}
-                          >
+                          <span style={tagStyle}>
                             {event.event_type}
                           </span>
+                          {event.event_type === "broadside_fire" &&
+                            fireTags(event.metadata).map((tag) => (
+                              <span key={tag} style={tagStyle}>
+                                {tag}
+                              </span>
+                            ))}
                         </div>
 
                         {/* Summary */}
@@ -309,6 +307,36 @@ export const EventLog = memo(function EventLog({ events, currentTurn }: EventLog
   );
 });
 
+const tagStyle = {
+  padding: "2px 6px",
+  backgroundColor: "rgba(139, 125, 107, 0.2)",
+  color: "#4a3a2a",
+  borderRadius: "3px",
+  fontSize: "10px",
+};
+
+// A broadside rolls the raking number only when it rakes and is not an initial
+// broadside, which rolls the plain number with the initial shift instead.
+function isRakingShot(metadata?: Record<string, unknown>): boolean {
+  return metadata?.rake === true && metadata.initial !== true;
+}
+
+// The tags of a broadside_fire card: "Rake" for a raking shot, "Initial broadside"
+// for an initial broadside.
+function fireTags(metadata?: Record<string, unknown>): string[] {
+  if (isRakingShot(metadata)) return ["Rake"];
+  if (metadata?.initial === true) return ["Initial broadside"];
+  return [];
+}
+
+// The Hit Table a broadside rolled on, or "Automatic miss"; null when the metadata
+// has no table (older games).
+function tableDetail(metadata: Record<string, unknown>): string | null {
+  if (metadata.final_table === null) return "Automatic miss";
+  if (typeof metadata.final_table !== "number") return null;
+  return `Table ${metadata.final_table}${isRakingShot(metadata) ? " (raking)" : ""}`;
+}
+
 const BROADSIDE_LOSSES = [
   ["Hull", "hull_lost"],
   ["Rigging", "rigging_lost"],
@@ -350,6 +378,8 @@ function BroadsideDetails({ metadata }: { metadata?: Record<string, unknown> }) 
   const details: string[] = [];
   if (metadata.pending === true) {
     if (typeof metadata.aim === "string") details.push(`Aimed at ${metadata.aim}`);
+    const table = tableDetail(metadata);
+    if (table) details.push(table);
     const rolled = lossList(pendingHits(metadata));
     details.push(`Rolled: ${rolled.join(", ") || "no damage"} at end of combat`);
   } else if (BROADSIDE_LOSSES.every(([, key]) => typeof metadata[key] === "number")) {
