@@ -730,3 +730,34 @@ def test_load_scenario_rejects_unknown_nationality():
                 "ships": [],
             }
         )
+
+
+def _frigate_duel_with_sides(sides: dict) -> dict:
+    data = json.loads((SCENARIOS_DIR / "mvp_frigate_duel_v1.json").read_text())
+    data["sides"] = sides
+    return data
+
+
+def test_load_scenario_rejects_both_sides_same_nationality():
+    """A Duel with two British sides fails to load, from a dict and from a file."""
+    data = _frigate_duel_with_sides(
+        {"P1": {"nationality": "british"}, "P2": {"nationality": "british"}}
+    )
+
+    with pytest.raises(ScenarioLoadError, match="same nationality"):
+        load_scenario_from_dict(data)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "both_british.json"
+        path.write_text(json.dumps(data))
+        with pytest.raises(ScenarioLoadError, match="same nationality"):
+            load_scenario_from_file(path)
+
+
+def test_load_scenario_with_one_side_without_nationality():
+    """A scenario that gives only one side a nationality still loads."""
+    scenario = load_scenario_from_dict(_frigate_duel_with_sides({"P1": {"nationality": "british"}}))
+
+    game = initialize_game_from_scenario(scenario, "test_game")
+
+    assert game.nationalities == {Side.P1: Nationality.BRITISH}
