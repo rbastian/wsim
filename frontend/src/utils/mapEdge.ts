@@ -17,7 +17,7 @@ export interface MapEdgeCheck {
   kept: string;
 }
 
-function onMap(hex: { col: number; row: number }, width: number, height: number): boolean {
+export function onMap(hex: { col: number; row: number }, width: number, height: number): boolean {
   return hex.col >= 0 && hex.col < width && hex.row >= 0 && hex.row < height;
 }
 

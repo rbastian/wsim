@@ -229,27 +229,25 @@ def execute_ship_forward_movement(
 
     # Move the bow one hex at a time, checking bounds before each step
     new_bow = ship.bow_hex
+    escaped = False
     for _ in range(distance):
         next_bow = get_adjacent_hex_on_map(new_bow, ship.facing, map_width, map_height)
         if next_bow is None:
-            return ship.model_copy(
-                update={
-                    "bow_hex": new_bow,
-                    "stern_hex": calculate_stern_from_bow(new_bow, ship.facing),
-                    "escaped": True,
-                }
-            )
+            escaped = True
+            break
         new_bow = next_bow
 
     # Calculate new stern position
     new_stern = calculate_stern_from_bow(new_bow, ship.facing)
 
-    return ship.model_copy(update={"bow_hex": new_bow, "stern_hex": new_stern})
+    return ship.model_copy(
+        update={"bow_hex": new_bow, "stern_hex": new_stern, "escaped": ship.escaped or escaped}
+    )
 
 
 def cut_at_map_exit(
     parsed: ParsedMovement, ship: Ship, map_width: int, map_height: int
-) -> tuple[ParsedMovement, bool]:
+) -> ParsedMovement:
     """Walk an order against the map edges and cut it at the step that leaves the map.
 
     A forward step whose bow would leave the map takes the ship off the map, so
@@ -258,7 +256,7 @@ def cut_at_map_exit(
 
     Returns:
         The order up to and including the exit step (the order itself when it
-        stays on the map), and whether the ship sails off the map.
+        stays on the map).
 
     Raises:
         MovementExecutionError: If a turn before the exit would swing the stern
@@ -271,7 +269,7 @@ def cut_at_map_exit(
             next_bow = get_adjacent_hex_on_map(bow, facing, map_width, map_height)
             if next_bow is None:
                 kept = steps[:taken]
-                return parse_movement(_steps_to_notation(kept)), True
+                return parse_movement(_steps_to_notation(kept))
             bow = next_bow
         else:
             facing = (
@@ -281,7 +279,7 @@ def cut_at_map_exit(
                 raise MovementExecutionError(
                     f"{ship.name}: a turn here would swing the stern off the map"
                 )
-    return parsed, False
+    return parsed
 
 
 def _expand_steps(parsed_movement: ParsedMovement) -> list[MovementActionType]:
@@ -388,7 +386,7 @@ def execute_simultaneous_movement(
         if ship.escaped:
             plans[ship_id] = []
             continue
-        kept, _ = cut_at_map_exit(parsed, ship, map_width, map_height)
+        kept = cut_at_map_exit(parsed, ship, map_width, map_height)
         if wind_direction is not None:
             try:
                 validate_movement_against_wind(kept, ship, wind_direction)

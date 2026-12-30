@@ -367,7 +367,7 @@ async def submit_orders(
                 detail=f"Invalid movement for {ship.name}: {e}",
             ) from e
         try:
-            kept, _ = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
+            kept = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
             validate_movement_against_wind(kept, ship, game.wind_direction)
         except (MovementExecutionError, MovementParseError) as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
@@ -578,7 +578,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
                 plotted[order.ship_id] = no_movement
                 continue
             parsed = parse_movement(order.movement_string)
-            kept, _ = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
+            kept = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
             validate_movement_against_wind(kept, ship, game.wind_direction)
             submitted_orders[order.ship_id] = parsed.original_notation
             plotted[order.ship_id] = parsed

@@ -12,7 +12,9 @@ import { EventLog } from "../components/EventLog";
 import { ScreenReaderLiveRegion } from "../components/ScreenReaderLiveRegion";
 import { SkipLinks } from "../components/SkipLinks";
 import { api } from "../api/client";
+import { inBattle } from "../types/game";
 import type { Game, Ship, Side, Broadside, BroadsideArcResponse } from "../types/game";
+import { checkMapEdge, onMap } from "../utils/mapEdge";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { fouledPartnerNames } from "../types/fouling";
 import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
@@ -234,7 +236,7 @@ export function GamePage() {
     const { scale, pixelSize } = mapView(game, mapArea.width, mapArea.height);
     if (!pixelSize) return;
     const bows = Object.values(game.ships)
-      .filter((ship) => !ship.struck && !ship.escaped)
+      .filter(inBattle)
       .map((ship) => hexToPixel(ship.bow_hex, MAP_LAYOUT));
     if (bows.length === 0) return;
 
@@ -385,13 +387,12 @@ export function GamePage() {
       return;
     }
 
-    const path = simulateMovementPath(ship, movement);
+    // An order that sails off the map is drawn up to the step that leaves it, and only on the map
+    const { kept } = checkMapEdge(movement, ship, game.map_width, game.map_height);
+    const path = simulateMovementPath(ship, kept);
     if (path) {
-      // A path that sails off the map is drawn only while it is on the map
       setPathPreviewHexes(
-        getPathHexes(path).filter(
-          ([col, row]) => col >= 0 && col < game.map_width && row >= 0 && row < game.map_height
-        )
+        getPathHexes(path).filter(([col, row]) => onMap({ col, row }, game.map_width, game.map_height))
       );
     } else {
       setPathPreviewHexes([]);

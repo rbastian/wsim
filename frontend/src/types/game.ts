@@ -60,6 +60,11 @@ export interface Ship {
   turns_without_bow_advance: number;
 }
 
+// A ship takes part in the battle until it strikes or escapes off the map
+export function inBattle(ship: Pick<Ship, "struck" | "escaped">): boolean {
+  return !ship.struck && !ship.escaped;
+}
+
 export interface ShipOrders {
   ship_id: string;
   movement_string: string;

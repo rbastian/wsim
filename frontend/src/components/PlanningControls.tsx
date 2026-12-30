@@ -2,6 +2,7 @@
 // Movement input with real-time validation and ready state management
 
 import { useState, useEffect } from "react";
+import { inBattle } from "../types/game";
 import type { Game, Ship, ShipOrders } from "../types/game";
 import { api } from "../api/client";
 import { attitudeAllowance, validateWindMovement, windAttitude } from "../utils/windMovement";
@@ -65,7 +66,6 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
   const [markingReady, setMarkingReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isValid, setIsValid] = useState(ship.fouled);
-  const [escapes, setEscapes] = useState(false);
 
   // Get player's order status
   const playerOrdersData = ship.side === "P1" ? game.p1_orders : game.p2_orders;
@@ -76,7 +76,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
   // Check if ALL ships on this side have submitted orders
   const allShipsHaveOrders = (() => {
     const playerShips = Object.values(game.ships).filter(
-      s => s.side === ship.side && !s.struck && !s.escaped
+      s => s.side === ship.side && inBattle(s)
     );
 
     if (!playerOrdersData || playerOrdersData.orders.length === 0) {
@@ -105,7 +105,6 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
         { wind_direction: windDirection, map_width, map_height }
       );
       setIsValid(validation.valid);
-      setEscapes(!!validation.escapes);
     }
   }, [submittedMovement, fouled, bowCol, bowRow, facing, battle_sail_speed, windDirection, map_width, map_height]);
 
@@ -122,14 +121,12 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
     if (value.trim() === "") {
       setValidationError(null);
       setIsValid(false);
-      setEscapes(false);
       if (onPreviewPath) {
         onPreviewPath(null, "");
       }
     } else {
       const validation = validateMovement(value, ship, game);
       setIsValid(validation.valid);
-      setEscapes(!!validation.escapes);
       if (!validation.valid && validation.error) {
         setValidationError(validation.error);
       } else {
@@ -150,7 +147,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
     try {
       // Get all ships for this player
       const playerShips = Object.values(game.ships).filter(
-        s => s.side === ship.side && !s.struck && !s.escaped
+        s => s.side === ship.side && inBattle(s)
       );
 
       // Build orders array - include this ship's order and any existing orders for other ships
@@ -210,6 +207,8 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
   const allowance = attitudeAllowance(attitude, battle_sail_speed);
 
   const canSubmit = isValid && !submitting;
+  // A legal order that sails the ship off the map gets a warning
+  const escapes = isValid && !fouled && !!validateMovement(movement, ship, game).escapes;
   const canMarkReady = hasSubmittedOrders && allShipsHaveOrders && !isReady && !markingReady;
 
   return (
@@ -318,7 +317,7 @@ export function PlanningControls({ ship, game, onGameUpdate, onActionError, onPr
       )}
 
       {/* An order that sails the ship off the map is legal, but she leaves the battle */}
-      {!fouled && isValid && escapes && (
+      {escapes && (
         <div
           id="movement-escape"
           role="status"

@@ -161,13 +161,12 @@ def test_escaped_ship_takes_no_part_in_movement():
 def test_cut_at_map_exit_keeps_an_order_that_stays_on_the_map():
     a = make_ship("a", (10, 10), Facing.N)
     parsed = parse_movement("1L1")
-    assert cut_at_map_exit(parsed, a, MAP_W, MAP_H) == (parsed, False)
+    assert cut_at_map_exit(parsed, a, MAP_W, MAP_H) is parsed
 
 
 def test_cut_at_map_exit_cuts_at_the_exit_step():
     a = make_ship("a", (10, 1), Facing.N)
-    kept, escapes = cut_at_map_exit(parse_movement("3R"), a, MAP_W, MAP_H)
-    assert escapes
+    kept = cut_at_map_exit(parse_movement("3R"), a, MAP_W, MAP_H)
     assert kept.original_notation == "2"
 
 
