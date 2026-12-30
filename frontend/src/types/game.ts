@@ -3,6 +3,9 @@
 
 export type Side = "P1" | "P2";
 
+// The nation whose colours a side flies
+export type Nationality = "british" | "french";
+
 // The six directions of a flat-top hex
 export type Facing = "N" | "NE" | "SE" | "S" | "SW" | "NW";
 
@@ -107,6 +110,8 @@ export interface Game {
   map_width: number;
   map_height: number;
   wind_direction: WindDirection;
+  // Each side's nation; a side without one is shown as P1 or P2
+  nationalities?: Partial<Record<Side, Nationality>>;
   ships: Record<string, Ship>;
   p1_orders: TurnOrders | null;
   p2_orders: TurnOrders | null;

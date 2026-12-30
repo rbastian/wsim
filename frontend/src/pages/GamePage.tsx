@@ -12,13 +12,15 @@ import { EventLog } from "../components/EventLog";
 import { ScreenReaderLiveRegion } from "../components/ScreenReaderLiveRegion";
 import { SkipLinks } from "../components/SkipLinks";
 import { api } from "../api/client";
-import type { Game, Ship, Broadside, BroadsideArcResponse } from "../types/game";
+import type { Game, Ship, Side, Broadside, BroadsideArcResponse } from "../types/game";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { fouledPartnerNames } from "../types/fouling";
 import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
 import { useGamePolling } from "../hooks/useGamePolling";
+import { sideLabel, sideNationality, sideVerb } from "../utils/nations";
+import { Flag } from "../components/Flag";
 
 // Why the game ended: the newest game_end event's summary, or else one line per struck ship
 function gameEndReasons(game: Game): string[] {
@@ -29,6 +31,11 @@ function gameEndReasons(game: Game): string[] {
   return Object.values(game.ships)
     .filter((ship) => ship.struck)
     .map((ship) => `${ship.name} struck`);
+}
+
+// 'The British win', or 'P1 wins' for a side with no nation
+function winnerText(game: Game, winner: Side): string {
+  return `${sideLabel(game, winner, true)} ${sideVerb(game, winner, "win", "wins")}`;
 }
 
 const MAP_HEX_SIZE = 38;
@@ -255,7 +262,7 @@ export function GamePage() {
       const ship = game.ships[shipId];
       if (ship) {
         announce(
-          `Selected ${ship.name}, ${ship.side}. Hull ${ship.hull} of ${ship.hull_max}, Rigging ${ship.rigging} of ${ship.rigging_max}, Crew ${ship.crew} of ${ship.crew_max}, Marines ${ship.marines} of ${ship.marines_max}.`,
+          `Selected ${ship.name}, ${sideLabel(game, ship.side)}. Hull ${ship.hull} of ${ship.hull_max}, Rigging ${ship.rigging} of ${ship.rigging_max}, Crew ${ship.crew} of ${ship.crew_max}, Marines ${ship.marines} of ${ship.marines_max}.`,
           "polite"
         );
       }
@@ -307,7 +314,7 @@ export function GamePage() {
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
       // The combat controls unmount, so drop their arc, target and any arc request in flight
       handleClearArc();
-      urgent.push(updatedGame.winner ? `${updatedGame.winner} wins!` : "Game ended in a draw!");
+      urgent.push(updatedGame.winner ? `${winnerText(updatedGame, updatedGame.winner as Side)}!` : "Game ended in a draw!");
     }
 
     if (urgent.length > 0) {
@@ -412,6 +419,7 @@ export function GamePage() {
   // The unfouling panel takes the ship action panel's place for the whole phase
   const showUnfouling = game.phase === 'unfouling' && !game.game_ended;
   const rightPanelOpen = showUnfouling || (isPanelOpen && selectedShip !== null);
+  const winnerNationality = game.winner ? sideNationality(game, game.winner as Side) : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
@@ -454,14 +462,17 @@ export function GamePage() {
           textAlign: 'center',
           zIndex: 1001
         }}>
+          {winnerNationality && <Flag nationality={winnerNationality} height={24} />}
           <h2 style={{
-            margin: 0,
+            display: winnerNationality ? 'inline-block' : 'block',
+            verticalAlign: 'middle',
+            margin: winnerNationality ? '0 0 0 12px' : 0,
             marginBottom: '0.5rem',
             color: '#fff',
             fontSize: '24px',
             fontWeight: 'bold'
           }}>
-            {game.winner ? `${game.winner} WINS!` : 'DRAW!'}
+            {game.winner ? `${winnerText(game, game.winner as Side).toUpperCase()}!` : 'DRAW!'}
           </h2>
           <p style={{ margin: 0, color: '#ddd', fontSize: '14px' }}>
             Game Over
@@ -544,6 +555,7 @@ export function GamePage() {
             readyShips={new Set(Array.from(shipReadyState.keys()).filter(id => shipReadyState.get(id)))}
             showReadiness={game.phase === 'planning'}
             fouledPartners={fouledPartners}
+            sideLabels={{ P1: sideLabel(game, "P1"), P2: sideLabel(game, "P2") }}
           />
         </div>
       </main>

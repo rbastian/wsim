@@ -6,6 +6,8 @@ import type { Ship, Game } from "../types/game";
 import { fouledPartnerNames } from "../types/fouling";
 import { DamageTrack } from "./DamageTrack";
 import { getShipColor } from "../utils/sideColor";
+import { sideLabel, sideNationality } from "../utils/nations";
+import { Flag } from "./Flag";
 
 // Width of the panel at desktop sizes. GamePage keeps the event log clear of it.
 export const SHIP_ACTION_PANEL_WIDTH = "360px";
@@ -75,6 +77,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
   }
 
   const partnerNames = fouledPartnerNames(selectedShip, game.ships);
+  const nationality = sideNationality(game, selectedShip.side);
 
   return (
     <aside
@@ -117,6 +120,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          {nationality && <Flag nationality={nationality} height={18} />}
           <h2
             style={{
               margin: 0,
@@ -140,7 +144,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
               color: "white",
             }}
           >
-            {selectedShip.side}
+            {sideLabel(game, selectedShip.side)}
           </span>
           {isReady && game.phase === 'planning' && (
             <span

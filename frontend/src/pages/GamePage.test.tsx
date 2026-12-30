@@ -1095,3 +1095,73 @@ describe("GamePage map scale", () => {
     expect(mapContainer().style.alignItems).toBe("center");
   });
 });
+
+describe("GamePage nations", () => {
+  const nationalities = { P1: "british", P2: "french" } as const;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows the side's flag and nation in the ship panel", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame({ nationalities }));
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, British, Hull/ }));
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("img", { name: "British ensign" })).toBeInTheDocument();
+    expect(within(panel).getByText("British")).toBeInTheDocument();
+    expect(within(panel).queryByText("P1")).toBeNull();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent(/^Selected HMS Swift, British\./));
+
+    await user.click(screen.getByRole("button", { name: /^Vengeur, French, Hull/ }));
+    expect(within(panel).getByRole("img", { name: "French tricolour" })).toBeInTheDocument();
+    expect(within(panel).getByText("French")).toBeInTheDocument();
+  });
+
+  it("shows P1 and no flag for a side with no nation", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1, Hull/ }));
+
+    const panel = shipPanel();
+    expect(within(panel).getByText("P1")).toBeInTheDocument();
+    expect(within(panel).queryByRole("img", { name: /ensign|tricolour/ })).toBeNull();
+  });
+
+  it("names the winning nation with its flag when the game ends", async () => {
+    mockedApi.getGame.mockResolvedValue(endedGame({ nationalities }));
+    renderGamePage();
+
+    const heading = await screen.findByRole("heading", { name: "THE BRITISH WIN!" });
+    const banner = heading.parentElement as HTMLElement;
+    expect(within(banner).getByRole("img", { name: "British ensign" })).toBeInTheDocument();
+  });
+
+  it("announces the winning nation", async () => {
+    const live = makeGame({ phase: "combat", nationalities, combat_done: { P1: true, P2: false } });
+    const ended = endedGame({ nationalities, revision: 1 });
+    mockedApi.getGame.mockResolvedValue(live);
+    mockedApi.finishCombat.mockResolvedValue({ state: ended, events: [] });
+    const user = userEvent.setup();
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: "French: Done firing" }));
+
+    await waitFor(() => expect(alertRegion()).toHaveTextContent("The British win!"));
+  });
+
+  it("names each side's Done firing button by its nation", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat", nationalities }));
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, British/ }));
+    expect(screen.getByRole("button", { name: "British: Done firing" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "French: Done firing" })).toBeInTheDocument();
+  });
+});

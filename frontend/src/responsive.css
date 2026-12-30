@@ -56,8 +56,23 @@
   }
 }
 
+/* A top-bar button names its side in full; below 1024 px a flag stands in for the name */
+.side-text-compact {
+  display: none;
+}
+
 /* Tablet: 768px - 1023px */
 @media (max-width: 1023px) {
+  .side-text-wide {
+    display: none;
+  }
+
+  .side-text-compact {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
   .ship-action-panel {
     width: 100% !important;
     max-width: 400px !important;
