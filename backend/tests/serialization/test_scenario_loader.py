@@ -770,6 +770,10 @@ def test_load_scenario_with_one_side_without_nationality():
     assert game.nationalities == {Side.P1: Nationality.BRITISH}
 
 
+def _frigate_duel_data() -> dict:
+    return json.loads((SCENARIOS_DIR / "mvp_frigate_duel_v1.json").read_text())
+
+
 def test_frigate_duel_crew_quality_follows_nation():
     """HMS Swift takes the British default (crack) and Vengeur the French one (average)."""
     scenario = load_scenario_from_file(SCENARIOS_DIR / "mvp_frigate_duel_v1.json")
@@ -781,7 +785,7 @@ def test_frigate_duel_crew_quality_follows_nation():
 
 
 def test_scenario_crew_quality_override_wins_over_nation_default():
-    data = json.loads((SCENARIOS_DIR / "mvp_frigate_duel_v1.json").read_text())
+    data = _frigate_duel_data()
     data["ships"][0]["crew_quality"] = "poor"
     data["ships"][1]["crew_quality"] = "elite"
 
@@ -800,7 +804,7 @@ def test_crew_quality_is_average_for_a_side_without_nationality():
 
 
 def test_load_scenario_rejects_unknown_crew_quality():
-    data = json.loads((SCENARIOS_DIR / "mvp_frigate_duel_v1.json").read_text())
+    data = _frigate_duel_data()
     data["ships"][0]["crew_quality"] = "legendary"
 
     with pytest.raises(ScenarioLoadError):
