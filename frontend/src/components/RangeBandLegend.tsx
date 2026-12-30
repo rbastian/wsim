@@ -11,7 +11,7 @@ const swatchStyle = {
   border: "1px solid #a74a4a",
 };
 
-const hatch = "repeating-linear-gradient(45deg, rgba(167, 74, 74, 0.6) 0 1.5px, transparent 1.5px 6px)";
+const hatch = `repeating-linear-gradient(45deg, rgba(${ARC_RGB}, 0.6) 0 1.5px, transparent 1.5px 6px)`;
 
 export function RangeBandLegend() {
   return (

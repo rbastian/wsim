@@ -109,14 +109,15 @@ export function CombatControls({
     selectedBroadside && selectedTarget ? `${ship.id}:${selectedBroadside}:${selectedTarget}` : null;
   useEffect(() => {
     const requestId = ++previewRequestRef.current;
-    if (!previewKey || !selectedBroadside || !selectedTarget) return;
+    if (!selectedBroadside || !selectedTarget) return;
+    const key = `${ship.id}:${selectedBroadside}:${selectedTarget}`;
     api
       .getCombatPreview(game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget)
       .then((data) => {
-        if (requestId === previewRequestRef.current) setPreview({ key: previewKey, data });
+        if (requestId === previewRequestRef.current) setPreview({ key, data });
       })
       .catch((err) => console.error("Failed to fetch combat preview:", err));
-  }, [game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget, previewKey]);
+  }, [game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget]);
   const shownPreview = preview && preview.key === previewKey ? preview.data : null;
 
   const handleBroadsideSelect = (broadside: Broadside) => {
@@ -663,7 +664,7 @@ export function CombatControls({
       )}
 
       {/* What the broadside will roll on */}
-      {selectedBroadside && selectedTarget && shownPreview && (
+      {shownPreview && (
         <p
           id="combat-preview"
           aria-live="polite"

@@ -17,6 +17,7 @@ from wsim_core.engine.combat import (
     can_reach,
     fire_refusal,
     get_legal_targets,
+    reach_refusal,
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
@@ -908,7 +909,7 @@ async def preview_broadside(
 
     Uses the same checks and engine code as fire, but rolls no die and changes
     nothing: the broadside stays loaded and keeps its Initial Broadside. Aim does
-    not change the table, so only the reach refusal of fire applies.
+    not change the table, so of fire's refusals only the reach refusal applies.
 
     Raises:
         HTTPException: The 404s and 400s that fire gives for the same broadside
@@ -916,7 +917,7 @@ async def preview_broadside(
     _, firing_ship, broadside_enum, target_ship = _check_fire(
         game_id, turn, ship_id, broadside, target_ship_id
     )
-    refusal = fire_refusal(firing_ship, target_ship, broadside_enum, AimPoint.RIGGING)
+    refusal = reach_refusal(firing_ship, target_ship, broadside_enum)
     if refusal is not None:
         raise HTTPException(status_code=400, detail=refusal)
 

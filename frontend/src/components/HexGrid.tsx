@@ -195,9 +195,9 @@ export function HexGrid({
         const inPathPreview = isHexInPathPreview(hex.coord);
         // Range from the firing ship, by the same measure as the gunnery tables
         const arcRange = inArc && arcShip ? shipHexDistance(arcShip, hex.coord) : null;
-        const band = arcRange === null ? null : rangeBand(arcRange);
-        const riggingOnly =
-          !inPathPreview && band !== null && arcRange !== null && arcRange > HULL_MAX_RANGE;
+        // Path preview takes precedence over the bands
+        const band = arcRange === null || inPathPreview ? null : rangeBand(arcRange);
+        const riggingOnly = band !== null && arcRange !== null && arcRange > HULL_MAX_RANGE;
 
         // Path preview takes precedence over arc visualization
         let hexFill = 'transparent';
@@ -230,7 +230,7 @@ export function HexGrid({
               stroke={hexStroke}
               strokeWidth={hexStrokeWidth}
               opacity={hexOpacity}
-              data-band={!inPathPreview && band ? band.label : undefined}
+              data-band={band?.label}
               data-rigging-only={riggingOnly ? 'true' : undefined}
               style={{
                 cursor: onHexClick ? 'pointer' : 'default',

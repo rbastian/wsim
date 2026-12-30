@@ -90,19 +90,23 @@ def can_reach(firing_ship: Ship, target_ship: Ship, broadside: Broadside) -> boo
     return guns_firing(firing_ship, broadside, ship_range(firing_ship, target_ship)) > 0
 
 
+def reach_refusal(firing_ship: Ship, target_ship: Ship, broadside: Broadside) -> str | None:
+    """Why no gun of the broadside can fire at a legal target, or None if one can."""
+    if can_reach(firing_ship, target_ship, broadside):
+        return None
+    return (
+        f"No guns can fire at range {ship_range(firing_ship, target_ship)}: "
+        f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
+    )
+
+
 def fire_refusal(
     firing_ship: Ship, target_ship: Ship, broadside: Broadside, aim: AimPoint
 ) -> str | None:
     """Why a broadside may not fire at a legal target with this aim, or None if it may."""
-    distance = ship_range(firing_ship, target_ship)
-    if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
+    if aim == AimPoint.HULL and ship_range(firing_ship, target_ship) > HULL_MAX_RANGE:
         return f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging"
-    if not can_reach(firing_ship, target_ship, broadside):
-        return (
-            f"No guns can fire at range {distance}: "
-            f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
-        )
-    return None
+    return reach_refusal(firing_ship, target_ship, broadside)
 
 
 def target_arcs_holding(target_ship: Ship, firing_ship: Ship) -> list[Broadside]:

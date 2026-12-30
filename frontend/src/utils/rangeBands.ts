@@ -16,7 +16,7 @@ export const RANGE_BANDS: RangeBand[] = [
   { label: "7-10", maxRange: 10, opacity: 0.14 },
 ];
 
-// Beyond this range a broadside may fire only at rigging
+// Beyond this range a broadside may fire only at rigging (HULL_MAX_RANGE in backend combat.py)
 export const HULL_MAX_RANGE = 5;
 
 // The arc hue, combat red
