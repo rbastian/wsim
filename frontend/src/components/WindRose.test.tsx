@@ -9,6 +9,7 @@ vi.mock("../api/client");
 
 // Compass angle (N = 0, clockwise) of each direction
 const COMPASS: Record<WindDirection, number> = { N: 0, NE: 60, SE: 120, S: 180, SW: 240, NW: 300 };
+// Written out here rather than imported, so the test does not share the code it checks
 const OPPOSITE: Record<WindDirection, WindDirection> = {
   N: "S",
   NE: "SW",

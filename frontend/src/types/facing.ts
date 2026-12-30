@@ -14,3 +14,8 @@ export const FACING_SCREEN_ANGLES: Record<Facing, number> = {
   SW: 150,
   NW: -150,
 };
+
+// The direction 180 degrees from this one
+export function oppositeFacing(facing: Facing): Facing {
+  return FACINGS[(FACINGS.indexOf(facing) + 3) % 6];
+}

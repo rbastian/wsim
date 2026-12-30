@@ -1,7 +1,7 @@
 // WindRose SVG component: an arrow that shows which way the wind blows, and the selected ship's heading
 
 import type { Facing, WindDirection } from '../types/game';
-import { FACINGS, FACING_SCREEN_ANGLES } from '../types/facing';
+import { FACINGS, FACING_SCREEN_ANGLES, oppositeFacing } from '../types/facing';
 import type { Attitude } from '../utils/windMovement';
 
 export interface WindRoseHeading {
@@ -24,13 +24,8 @@ function compassAngle(direction: WindDirection): number {
   return FACING_SCREEN_ANGLES[direction] + 90;
 }
 
-// The direction 180 degrees from this one
-function opposite(direction: WindDirection): WindDirection {
-  return FACINGS[(FACINGS.indexOf(direction) + 3) % 6];
-}
-
 export function WindRose({ direction, size = 60, heading }: WindRoseProps) {
-  const downwind = opposite(direction);
+  const downwind = oppositeFacing(direction);
   const arrowAngle = compassAngle(downwind);
   const needleAngle = heading ? compassAngle(heading.facing) : 0;
   const needleRadians = (needleAngle * Math.PI) / 180;
