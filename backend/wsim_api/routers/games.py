@@ -5,17 +5,16 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from wsim_core.engine.arc import get_broadside_arc_hexes, ship_range
+from wsim_core.engine.arc import get_broadside_arc_hexes
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import (
-    CARRONADE_MAX_RANGE,
-    HULL_MAX_RANGE,
     HitTables,
     apply_pending_broadsides,
     broadside_fire_summary,
+    broadside_guns,
     can_fire_broadside,
+    fire_refusal,
     get_legal_targets,
-    guns_firing,
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
@@ -774,7 +773,7 @@ async def fire_broadside(
         load_state = firing_ship.load_L if broadside == Broadside.L else firing_ship.load_R
         if load_state == LoadState.EMPTY:
             reasons.append("broadside is not loaded")
-        if guns_firing(firing_ship, broadside, distance=1) <= 0:
+        if broadside_guns(firing_ship, broadside) <= 0:
             reasons.append("no guns on this broadside")
 
         raise HTTPException(
@@ -817,20 +816,9 @@ async def fire_broadside(
             status_code=404, detail=f"Target ship '{request.target_ship_id}' not found"
         ) from e
 
-    distance = ship_range(firing_ship, target_ship)
-    if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging",
-        )
-    if guns_firing(firing_ship, broadside, distance) == 0:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"No guns can fire at range {distance}: "
-                f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
-            ),
-        )
+    refusal = fire_refusal(firing_ship, target_ship, broadside, aim)
+    if refusal is not None:
+        raise HTTPException(status_code=400, detail=refusal)
 
     hit_result = resolve_broadside_fire(
         firing_ship=firing_ship,

@@ -43,6 +43,18 @@ class HitResult(BaseModel):
     gun_broadside: Broadside = Field(description="Target broadside that loses the gun hits")
 
 
+# Fields a broadside saved before the Hit Tables lacks, with the values it loads with
+_OLD_FORMAT_DEFAULTS = {
+    "guns_firing": 0,
+    "rake": False,
+    "initial": False,
+    "base_table": 0,
+    "final_table": None,
+    "die_roll": None,
+    "gun_broadside": Broadside.L.value,
+}
+
+
 class PendingBroadside(HitResult):
     """A broadside fired this combat phase whose rolled damage lands when combat ends."""
 
@@ -65,17 +77,7 @@ class PendingBroadside(HitResult):
         data.setdefault("rigging_hits", 0 if on_hull else hits)
         data.setdefault("crew_hits", data.pop("crew_casualties", 0))
         data.setdefault("gun_hits", data.pop("gun_damage", 0))
-        data.setdefault("gun_broadside", Broadside.L.value)
-        for field, value in (
-            ("guns_firing", 0),
-            ("rake", False),
-            ("initial", False),
-            ("base_table", 0),
-            ("final_table", None),
-            ("die_roll", None),
-        ):
-            data.setdefault(field, value)
-        return data
+        return {**_OLD_FORMAT_DEFAULTS, **data}
 
 
 class Game(BaseModel):

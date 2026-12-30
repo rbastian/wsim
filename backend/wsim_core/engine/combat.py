@@ -22,14 +22,6 @@ CARRONADE_MAX_RANGE = 2
 HULL_MAX_RANGE = 5
 MAX_HIT_TABLE = 8
 
-_QUALITY_LABELS = {
-    CrewQuality.ELITE: "Elite",
-    CrewQuality.CRACK: "Crack",
-    CrewQuality.AVERAGE: "Average",
-    CrewQuality.GREEN: "Green",
-    CrewQuality.POOR: "Poor",
-}
-
 
 class HitTables:
     """The Basic Game gunnery tables, loaded from a JSON file."""
@@ -79,11 +71,45 @@ class HitTables:
         return dict(self.data["hit_tables"][str(table)][aim.value][str(die_roll)])
 
 
+def broadside_guns(ship: Ship, broadside: Broadside) -> int:
+    """All undamaged guns of a broadside: long guns and carronades."""
+    if broadside == Broadside.L:
+        return ship.guns_L + ship.carronades_L
+    return ship.guns_R + ship.carronades_R
+
+
 def guns_firing(ship: Ship, broadside: Broadside, distance: int) -> int:
     """Undamaged long guns of the broadside, plus its carronades at range 1 or 2."""
-    long_guns = ship.guns_L if broadside == Broadside.L else ship.guns_R
-    carronades = ship.carronades_L if broadside == Broadside.L else ship.carronades_R
-    return long_guns + (carronades if distance <= CARRONADE_MAX_RANGE else 0)
+    if distance <= CARRONADE_MAX_RANGE:
+        return broadside_guns(ship, broadside)
+    return ship.guns_L if broadside == Broadside.L else ship.guns_R
+
+
+def fire_refusal(
+    firing_ship: Ship, target_ship: Ship, broadside: Broadside, aim: AimPoint
+) -> str | None:
+    """Why a broadside may not fire at a legal target with this aim, or None if it may."""
+    distance = ship_range(firing_ship, target_ship)
+    if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
+        return f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging"
+    if guns_firing(firing_ship, broadside, distance) == 0:
+        return (
+            f"No guns can fire at range {distance}: "
+            f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
+        )
+    return None
+
+
+def target_arcs_holding(target_ship: Ship, firing_ship: Ship) -> list[Broadside]:
+    """The target's broadsides whose arc holds a hex of the firing ship."""
+    return [
+        side
+        for side in (Broadside.L, Broadside.R)
+        if any(
+            is_hex_in_broadside_arc(target_ship, hex_coord, side)
+            for hex_coord in (firing_ship.bow_hex, firing_ship.stern_hex)
+        )
+    ]
 
 
 def is_rake(firing_ship: Ship, target_ship: Ship) -> bool:
@@ -91,11 +117,7 @@ def is_rake(firing_ship: Ship, target_ship: Ship) -> bool:
 
     The target is already in the firing broadside's arc (it is a legal target).
     """
-    return not any(
-        is_hex_in_broadside_arc(target_ship, hex_coord, side)
-        for hex_coord in (firing_ship.bow_hex, firing_ship.stern_hex)
-        for side in (Broadside.L, Broadside.R)
-    )
+    return not target_arcs_holding(target_ship, firing_ship)
 
 
 def gun_hit_broadside(target_ship: Ship, firing_ship: Ship) -> Broadside:
@@ -104,22 +126,15 @@ def gun_hit_broadside(target_ship: Ship, firing_ship: Ship) -> Broadside:
     The broadside whose arc holds the firing ship; else the side the firing ship lies
     on; dead ahead or astern, the broadside with more guns left (L on a tie).
     """
-    in_arc = [
-        side
-        for side in (Broadside.L, Broadside.R)
-        if any(
-            is_hex_in_broadside_arc(target_ship, hex_coord, side)
-            for hex_coord in (firing_ship.bow_hex, firing_ship.stern_hex)
-        )
-    ]
+    in_arc = target_arcs_holding(target_ship, firing_ship)
     if len(in_arc) == 1:
         return in_arc[0]
     side = side_facing(target_ship, firing_ship)
     if side is not None:
         return side
-    guns_left = target_ship.guns_L + target_ship.carronades_L
-    guns_right = target_ship.guns_R + target_ship.carronades_R
-    return Broadside.R if guns_right > guns_left else Broadside.L
+    if broadside_guns(target_ship, Broadside.R) > broadside_guns(target_ship, Broadside.L):
+        return Broadside.R
+    return Broadside.L
 
 
 def resolve_broadside_fire(
@@ -156,7 +171,7 @@ def resolve_broadside_fire(
 
     shifts = [
         HitTableShift(
-            label=_QUALITY_LABELS[firing_ship.crew_quality],
+            label=firing_ship.crew_quality.value.capitalize(),
             value=hit_tables.crew_quality_shift(guns, firing_ship.crew_quality),
         )
     ]
@@ -205,12 +220,11 @@ def broadside_fire_summary(
     table_parts += [f"{shift.label} {shift.value:+d}" for shift in result.shifts]
     if number > MAX_HIT_TABLE:
         table_parts.append(f"capped at {MAX_HIT_TABLE}")
-    shown_table = number if result.final_table is None else result.final_table
     summary = (
         f"{firing_name} fired {broadside.value} broadside at {target_name}: "
         f"{result.guns_firing} guns at range {result.range}"
         f"{', raking' if result.rake else ''}, "
-        f"Table {shown_table} ({', '.join(table_parts)})"
+        f"Table {min(number, MAX_HIT_TABLE)} ({', '.join(table_parts)})"
     )
     if result.die_roll is None:
         return f"{summary}: automatic miss"
@@ -242,7 +256,7 @@ def can_fire_broadside(ship: Ship, broadside: Broadside) -> bool:
         return False
 
     # Must have at least one long gun or carronade on that side
-    return guns_firing(ship, broadside, distance=1) > 0
+    return broadside_guns(ship, broadside) > 0
 
 
 def get_legal_targets(
@@ -318,15 +332,11 @@ def _remove_guns(ship: Ship, broadside: Broadside, count: int) -> None:
     Nothing goes below 0.
     """
     other = Broadside.R if broadside == Broadside.L else Broadside.L
-    for _ in range(count):
-        for side in (broadside, other):
-            long_guns, carronades = f"guns_{side.value}", f"carronades_{side.value}"
-            if getattr(ship, long_guns) > 0:
-                setattr(ship, long_guns, getattr(ship, long_guns) - 1)
-                break
-            if getattr(ship, carronades) > 0:
-                setattr(ship, carronades, getattr(ship, carronades) - 1)
-                break
+    for side in (broadside, other):
+        for field in (f"guns_{side.value}", f"carronades_{side.value}"):
+            removed = min(count, getattr(ship, field))
+            setattr(ship, field, getattr(ship, field) - removed)
+            count -= removed
 
 
 def apply_summed_damage(
@@ -366,11 +376,6 @@ def format_losses(
     """Describe losses as 'Hull -2, Crew -2', leaving out zeros; none_text if all are zero."""
     losses = {"Hull": hull, "Rigging": rigging, "Crew": crew, "Guns": guns}
     return ", ".join(f"{name} -{lost}" for name, lost in losses.items() if lost) or none_text
-
-
-def _total_guns(ship: Ship) -> int:
-    """All long guns and carronades of both broadsides."""
-    return ship.guns_L + ship.guns_R + ship.carronades_L + ship.carronades_R
 
 
 def apply_pending_broadsides(
@@ -416,7 +421,10 @@ def apply_pending_broadsides(
         hull_lost = before.hull - target.hull
         rigging_lost = before.rigging - target.rigging
         crew_lost = before.crew - target.crew
-        guns_lost = _total_guns(before) - _total_guns(target)
+        guns_lost = sum(
+            broadside_guns(before, side) - broadside_guns(target, side)
+            for side in (Broadside.L, Broadside.R)
+        )
         if not (hull_lost or rigging_lost or crew_lost or guns_lost):
             continue
 

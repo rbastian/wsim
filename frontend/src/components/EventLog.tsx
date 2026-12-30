@@ -327,9 +327,9 @@ function pendingHits(metadata: Record<string, unknown>): [string, unknown][] {
   if (typeof metadata.hull_hits === "number") {
     return [
       ["Hull", metadata.hull_hits],
-      ["Rigging", metadata.rigging_hits ?? 0],
-      ["Crew", metadata.crew_hits ?? 0],
-      ["Guns", metadata.gun_hits ?? 0],
+      ["Rigging", metadata.rigging_hits],
+      ["Crew", metadata.crew_hits],
+      ["Guns", metadata.gun_hits],
     ];
   }
   return [
