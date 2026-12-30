@@ -8,7 +8,14 @@ from unittest.mock import patch
 import pytest
 
 from wsim_core.engine.movement_executor import calculate_stern_from_bow, turn_left, turn_right
-from wsim_core.models.common import Facing, LoadState, Nationality, Side, WindDirection
+from wsim_core.models.common import (
+    CrewQuality,
+    Facing,
+    LoadState,
+    Nationality,
+    Side,
+    WindDirection,
+)
 from wsim_core.models.hex import HexCoord
 from wsim_core.serialization.scenario_loader import (
     ScenarioLoadError,
@@ -761,3 +768,40 @@ def test_load_scenario_with_one_side_without_nationality():
     game = initialize_game_from_scenario(scenario, "test_game")
 
     assert game.nationalities == {Side.P1: Nationality.BRITISH}
+
+
+def test_frigate_duel_crew_quality_follows_nation():
+    """HMS Swift takes the British default (crack) and Vengeur the French one (average)."""
+    scenario = load_scenario_from_file(SCENARIOS_DIR / "mvp_frigate_duel_v1.json")
+
+    game = initialize_game_from_scenario(scenario, "test_game")
+
+    assert game.ships["p1_frigate_1"].crew_quality == CrewQuality.CRACK
+    assert game.ships["p2_frigate_1"].crew_quality == CrewQuality.AVERAGE
+
+
+def test_scenario_crew_quality_override_wins_over_nation_default():
+    data = json.loads((SCENARIOS_DIR / "mvp_frigate_duel_v1.json").read_text())
+    data["ships"][0]["crew_quality"] = "poor"
+    data["ships"][1]["crew_quality"] = "elite"
+
+    game = initialize_game_from_scenario(load_scenario_from_dict(data), "test_game")
+
+    assert game.ships["p1_frigate_1"].crew_quality == CrewQuality.POOR
+    assert game.ships["p2_frigate_1"].crew_quality == CrewQuality.ELITE
+
+
+def test_crew_quality_is_average_for_a_side_without_nationality():
+    scenario = load_scenario_from_dict(_frigate_duel_with_sides({}))
+
+    game = initialize_game_from_scenario(scenario, "test_game")
+
+    assert game.ships["p1_frigate_1"].crew_quality == CrewQuality.AVERAGE
+
+
+def test_load_scenario_rejects_unknown_crew_quality():
+    data = json.loads((SCENARIOS_DIR / "mvp_frigate_duel_v1.json").read_text())
+    data["ships"][0]["crew_quality"] = "legendary"
+
+    with pytest.raises(ScenarioLoadError):
+        load_scenario_from_dict(data)

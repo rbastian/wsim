@@ -1384,6 +1384,14 @@ class TestGetAndDeleteGame:
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
 
+    def test_get_game_returns_crew_quality(self) -> None:
+        game_id = create_test_game()["game_id"]
+
+        ships = client.get(f"/games/{game_id}").json()["ships"]
+
+        assert ships["p1_frigate_1"]["crew_quality"] == "crack"
+        assert ships["p2_frigate_1"]["crew_quality"] == "average"
+
     def test_delete_game_not_found(self) -> None:
         """Test deleting a game that doesn't exist (lines 176-181)."""
         response = client.delete("/games/nonexistent_game_id")

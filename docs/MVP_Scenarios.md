@@ -6,6 +6,8 @@ They are designed to progressively exercise MVP systems:
 2) collision + fouling
 3) multi-ship targeting (closest-target screening)
 
+Each ship's crew quality is its own `crew_quality` in the scenario, if set, or else its side's nation default: British crews are crack and French crews average. A side without a nationality has average crews. None of these scenarios sets `crew_quality`, so every ship takes its nation default.
+
 ---
 
 ## Scenario 1 — Frigate Duel (Baseline)
@@ -56,6 +58,8 @@ They are designed to progressively exercise MVP systems:
   ]
 }
 ```
+
+**Crew quality**: HMS Swift crack; Vengeur average.
 
 ---
 
@@ -135,6 +139,8 @@ They are designed to progressively exercise MVP systems:
   ]
 }
 ```
+
+**Crew quality**: HMS Lark and HMS Wren crack; Alouette and Fauvette average.
 
 ---
 
@@ -216,3 +222,5 @@ They are designed to progressively exercise MVP systems:
   ]
 }
 ```
+
+**Crew quality**: HMS Arrow and HMS Kite crack; Tempete and Mouche average.

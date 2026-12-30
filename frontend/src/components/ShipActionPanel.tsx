@@ -2,12 +2,17 @@
 // Slides in from right when ship is selected, displays ship status and phase-specific controls
 
 import { useEffect, useRef } from "react";
-import type { Ship, Game } from "../types/game";
+import type { CrewQuality, Ship, Game } from "../types/game";
 import { fouledPartnerNames } from "../types/fouling";
 import { DamageTrack } from "./DamageTrack";
 import { getShipColor } from "../utils/sideColor";
 import { sideLabel, sideNationality } from "../utils/nations";
 import { Flag } from "./Flag";
+
+// "crack" -> "Crack"
+function crewQualityLabel(quality: CrewQuality): string {
+  return quality.charAt(0).toUpperCase() + quality.slice(1);
+}
 
 // Width of the panel at desktop sizes. GamePage keeps the event log clear of it.
 export const SHIP_ACTION_PANEL_WIDTH = "360px";
@@ -254,6 +259,10 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
           <DamageTrack label="Crew" current={selectedShip.crew} max={selectedShip.crew_max} />
           <DamageTrack label="Marines" current={selectedShip.marines} max={selectedShip.marines_max} />
         </div>
+
+        <p style={{ margin: "12px 0 0 0", fontSize: "13px", fontWeight: 600, color: "#2c1810" }}>
+          Crew quality: {crewQualityLabel(selectedShip.crew_quality)}
+        </p>
 
         {/* Load Status */}
         <div className="armament-section" style={{ marginTop: "12px" }}>

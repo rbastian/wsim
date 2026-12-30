@@ -6,6 +6,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ..engine.movement_executor import calculate_stern_from_bow
+from ..engine.nations import nation_crew_quality
 from ..models.game import Game
 from ..models.hex import HexCoord
 from ..models.scenario import Scenario
@@ -98,6 +99,8 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
     Returns:
         Initialized Game object
     """
+    nationalities = {side: config.nationality for side, config in scenario.sides.items()}
+
     # Calculate stern hex for each ship based on bow and facing
     ships: dict[str, Ship] = {}
     for scenario_ship in scenario.ships:
@@ -127,6 +130,8 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
             rigging_max=scenario_ship.rigging,
             crew_max=scenario_ship.crew,
             marines_max=scenario_ship.marines,
+            crew_quality=scenario_ship.crew_quality
+            or nation_crew_quality(nationalities.get(scenario_ship.side)),
             load_L=scenario_ship.initial_load.L,
             load_R=scenario_ship.initial_load.R,
             struck=False,
@@ -140,7 +145,7 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
         map_width=scenario.map.width,
         map_height=scenario.map.height,
         wind_direction=scenario.wind.direction,
-        nationalities={side: config.nationality for side, config in scenario.sides.items()},
+        nationalities=nationalities,
         ships=ships,
         turn_limit=scenario.turn_limit,
         victory_condition=scenario.victory.type,

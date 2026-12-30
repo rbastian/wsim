@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
-from .common import Facing, LoadState, Side
+from .common import CrewQuality, Facing, LoadState, Side
 from .hex import HexCoord
 
 
@@ -44,6 +44,9 @@ class Ship(BaseModel):
     rigging_max: int = Field(ge=0, description="Starting rigging points")
     crew_max: int = Field(ge=0, description="Starting crew points")
     marines_max: int = Field(ge=0, description="Starting marine points")
+
+    # Crew quality (a save from before it existed loads as average)
+    crew_quality: CrewQuality = Field(default=CrewQuality.AVERAGE, description="Crew quality")
 
     # Load state
     load_L: LoadState = Field(description="Left broadside load state")

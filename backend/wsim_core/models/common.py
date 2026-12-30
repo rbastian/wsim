@@ -17,6 +17,16 @@ class Nationality(str, Enum):
     FRENCH = "french"
 
 
+class CrewQuality(str, Enum):
+    """How well a ship's crew fights, from best to worst."""
+
+    ELITE = "elite"
+    CRACK = "crack"
+    AVERAGE = "average"
+    GREEN = "green"
+    POOR = "poor"
+
+
 class Facing(str, Enum):
     """Ship facing direction: one of the six neighbours of a flat-top hex."""
 

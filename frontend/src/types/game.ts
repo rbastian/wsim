@@ -6,6 +6,9 @@ export type Side = "P1" | "P2";
 // The nation whose colours a side flies
 export type Nationality = "british" | "french";
 
+// How well a ship's crew fights, from best to worst
+export type CrewQuality = "elite" | "crack" | "average" | "green" | "poor";
+
 // The six directions of a flat-top hex
 export type Facing = "N" | "NE" | "SE" | "S" | "SW" | "NW";
 
@@ -44,6 +47,7 @@ export interface Ship {
   rigging_max: number;
   crew_max: number;
   marines_max: number;
+  crew_quality: CrewQuality;
   load_L: LoadState;
   load_R: LoadState;
   fouled: boolean;
