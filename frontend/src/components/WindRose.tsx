@@ -177,7 +177,7 @@ export function WindRose({ direction, size = 60, heading }: WindRoseProps) {
         Wind from <strong>{direction}</strong>
       </div>
       {heading && (
-        <div className="wind-rose-caption-ship">
+        <div>
           {heading.name}: attitude {heading.attitude}
         </div>
       )}

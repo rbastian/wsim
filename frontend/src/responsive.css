@@ -76,17 +76,9 @@
     height: 50px !important;
   }
 
-  /* A narrow caption that wraps, so the controls to its right stay on the bar */
-  .wind-rose {
-    gap: 4px !important;
-  }
-
+  /* The rose alone, so the compass keeps its footprint; the svg's label still reads the caption */
   .wind-rose-caption {
-    max-width: 64px;
-    font-size: 10px !important;
-    letter-spacing: 0 !important;
-    line-height: 1.2 !important;
-    white-space: normal !important;
+    display: none;
   }
 
   .turn-number {
@@ -142,10 +134,6 @@
   .wind-rose-container {
     width: 40px !important;
     height: 40px !important;
-  }
-
-  .wind-rose-caption-ship {
-    display: none;
   }
 
   .turn-phase-indicator {
