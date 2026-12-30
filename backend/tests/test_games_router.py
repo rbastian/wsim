@@ -2467,6 +2467,139 @@ class TestBroadsideFireLog:
         assert vengeur["marines"] == 2
 
 
+PREVIEW_FIELDS = (
+    "range",
+    "guns_firing",
+    "rake",
+    "initial",
+    "base_table",
+    "shifts",
+    "final_table",
+)
+
+
+def preview(game_id: str, ship_id: str, broadside: str, target_id: str, turn: int = 1):
+    return client.get(
+        f"/games/{game_id}/turns/{turn}/combat/preview",
+        params={"ship_id": ship_id, "broadside": broadside, "target_ship_id": target_id},
+    )
+
+
+class TestCombatPreview:
+    """The combat preview gives the Hit Table a broadside would roll on, without firing."""
+
+    @pytest.fixture
+    def game_id(self) -> str:
+        """A game in the combat phase with Vengeur in HMS Swift's left broadside arc."""
+        return frigates_in_combat()
+
+    def test_preview_matches_the_table_that_firing_then_uses(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        response = preview(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+        assert response.status_code == 200, response.json()
+        previewed = response.json()
+
+        monkeypatch.setattr("wsim_api.routers.games.create_rng", lambda: FixedRNG([4]))
+        fired = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1").json()["events"][0]
+
+        assert previewed == {key: fired["metadata"][key] for key in PREVIEW_FIELDS}
+        assert previewed["final_table"] == 4
+
+    def test_preview_does_not_fire(self, game_id: str) -> None:
+        before = get_game_store().get_game(game_id)
+        assert before is not None
+        before_state = before.model_dump(mode="json")
+
+        assert preview(game_id, "p1_frigate_1", "L", "p2_frigate_1").status_code == 200
+
+        after = get_game_store().get_game(game_id)
+        assert after is not None
+        swift = after.ships["p1_frigate_1"]
+        assert (swift.fired_L, swift.fired_R) == (False, False)
+        assert swift.load_L == LoadState.ROUNDSHOT
+        assert after.model_dump(mode="json") == before_state
+
+    def test_preview_rolls_no_die(self, monkeypatch: pytest.MonkeyPatch, game_id: str) -> None:
+        rng = FixedRNG([1])
+        monkeypatch.setattr("wsim_api.routers.games.create_rng", lambda: rng)
+
+        assert preview(game_id, "p1_frigate_1", "L", "p2_frigate_1").status_code == 200
+
+        assert rng.calls == 0
+
+    def test_preview_of_an_automatic_miss(self, game_id: str) -> None:
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p1_frigate_1"].guns_L = 2
+        store.update_game(game)
+        place_ship(game_id, "p2_frigate_1", (4, 4), Facing.N)
+
+        data = preview(game_id, "p1_frigate_1", "L", "p2_frigate_1").json()
+
+        # 2 guns at range 8: base -4; Crack +1 and Initial broadside +1 give -2, a miss
+        assert data["range"] == 8
+        assert data["base_table"] == -4
+        assert data["final_table"] is None
+
+    def test_preview_beyond_range_5_is_allowed(self, game_id: str) -> None:
+        place_ship(game_id, "p2_frigate_1", (4, 10), Facing.N)
+
+        response = preview(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+
+        assert response.status_code == 200, response.json()
+        assert response.json()["range"] == 6
+
+    def test_preview_refuses_carronades_beyond_range_2_like_fire(self, game_id: str) -> None:
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p1_frigate_1"].guns_L = 0
+        game.ships["p1_frigate_1"].carronades_L = 4
+        store.update_game(game)
+        place_ship(game_id, "p2_frigate_1", (7, 10), Facing.N)
+
+        previewed = preview(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+        fired = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1", "rigging")
+
+        assert previewed.status_code == fired.status_code == 400
+        assert previewed.json()["detail"] == fired.json()["detail"]
+
+    @pytest.mark.parametrize(
+        ("ship_id", "broadside", "target_id", "turn"),
+        [
+            ("p1_frigate_1", "L", "p2_frigate_1", 99),
+            ("p1_frigate_1", "R", "p2_frigate_1", 1),
+            ("p1_frigate_1", "L", "p1_frigate_1", 1),
+            ("nonexistent", "L", "p2_frigate_1", 1),
+        ],
+    )
+    def test_preview_refuses_what_fire_refuses(
+        self, game_id: str, ship_id: str, broadside: str, target_id: str, turn: int
+    ) -> None:
+        previewed = preview(game_id, ship_id, broadside, target_id, turn)
+        fired = client.post(
+            f"/games/{game_id}/turns/{turn}/combat/fire",
+            json={
+                "ship_id": ship_id,
+                "broadside": broadside,
+                "target_ship_id": target_id,
+                "aim": "hull",
+            },
+        )
+
+        assert previewed.status_code == fired.status_code
+        assert previewed.status_code in (400, 404)
+        assert previewed.json()["detail"] == fired.json()["detail"]
+
+    def test_preview_outside_combat_is_refused(self) -> None:
+        game_id = create_test_game()["game_id"]
+
+        response = preview(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+
+        assert response.status_code == 400
+
 HIT_RESULT_FIELDS = (
     "guns_firing",
     "range",
