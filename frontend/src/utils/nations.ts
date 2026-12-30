@@ -15,7 +15,8 @@ export function sideLabel(game: Game, side: Side, sentence = false): string {
   return sentence ? `The ${LABELS[nationality]}` : LABELS[nationality];
 }
 
-// The verb that agrees with sideLabel: a nation ('The British') takes the plural
-export function sideVerb(game: Game, side: Side, plural: string, singular: string): string {
-  return sideNationality(game, side) ? plural : singular;
+// The side and its verb to start a sentence: 'The British are', or 'P1 is' with no nation
+export function sideSubject(game: Game, side: Side, plural: string, singular: string): string {
+  const verb = sideNationality(game, side) ? plural : singular;
+  return `${sideLabel(game, side, true)} ${verb}`;
 }

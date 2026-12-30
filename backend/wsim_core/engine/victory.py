@@ -1,6 +1,6 @@
 """Victory condition checking and game end detection."""
 
-from wsim_core.engine.nations import side_label, side_verb
+from wsim_core.engine.nations import side_subject
 from wsim_core.models.common import GamePhase
 from wsim_core.models.events import EventLogEntry
 from wsim_core.models.game import Game
@@ -53,13 +53,12 @@ def check_first_struck(game: Game) -> VictoryResult:
     # Find which side struck first
     struck_ship = struck_ships[0]
     winner = "P2" if struck_ship.side == "P1" else "P1"
-    victor = side_label(winner, game.nationalities, sentence=True)
-    verb = side_verb(winner, game.nationalities, "are", "is")
+    victor = side_subject(winner, game.nationalities, "are", "is")
 
     return VictoryResult(
         game_ended=True,
         winner=winner,
-        reason=f"{struck_ship.name} strikes her colours. {victor} {verb} victorious.",
+        reason=f"{struck_ship.name} strikes her colours. {victor} victorious.",
         details={"struck_ship_id": struck_ship.id, "struck_ship_name": struck_ship.name},
     )
 
@@ -90,10 +89,9 @@ def check_score_after_turns(game: Game) -> VictoryResult:
     # Determine winner
     if p1_hull != p2_hull:
         winner = "P1" if p1_hull > p2_hull else "P2"
-        name = side_label(winner, game.nationalities, sentence=True)
-        verb = side_verb(winner, game.nationalities, "win", "wins")
+        victor = side_subject(winner, game.nationalities, "win", "wins")
         high, low = max(p1_hull, p2_hull), min(p1_hull, p2_hull)
-        reason = f"{name} {verb} on hull points: {high} vs {low}"
+        reason = f"{victor} on hull points: {high} vs {low}"
     else:
         winner = None
         reason = f"Draw: both sides have {p1_hull} hull points"
@@ -108,8 +106,7 @@ def check_score_after_turns(game: Game) -> VictoryResult:
 
 def _lost_two_ships(side: str, game: Game) -> str:
     """'The French have lost two ships', or 'P2 has lost two ships' with no nation."""
-    name = side_label(side, game.nationalities, sentence=True)
-    return f"{name} {side_verb(side, game.nationalities, 'have', 'has')} lost two ships"
+    return f"{side_subject(side, game.nationalities, 'have', 'has')} lost two ships"
 
 
 def check_first_side_struck_two_ships(game: Game) -> VictoryResult:

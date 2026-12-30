@@ -28,8 +28,12 @@ def side_label(
     return f"The {label}" if sentence else label
 
 
-def side_verb(
+def side_subject(
     side: Side | str, nationalities: Mapping[Side, Nationality], plural: str, singular: str
 ) -> str:
-    """Pick the verb that agrees with side_label: a nation ('The British') takes the plural."""
-    return plural if Side(side) in nationalities else singular
+    """Start a sentence with the side and its verb: 'The British are', or 'P1 is' with no nation.
+
+    A nation takes the plural verb, a bare side the singular one.
+    """
+    verb = plural if Side(side) in nationalities else singular
+    return f"{side_label(side, nationalities, sentence=True)} {verb}"

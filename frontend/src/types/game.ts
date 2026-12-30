@@ -123,7 +123,7 @@ export interface Game {
   turn_limit: number | null;
   victory_condition: string;
   game_ended: boolean;
-  winner: string | null;
+  winner: Side | null;
 }
 
 // Scenario types

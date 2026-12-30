@@ -19,7 +19,7 @@ import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/h
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import { useScreenReader } from "../hooks/useScreenReader";
 import { useGamePolling } from "../hooks/useGamePolling";
-import { sideLabel, sideNationality, sideVerb } from "../utils/nations";
+import { sideLabel, sideNationality, sideSubject } from "../utils/nations";
 import { Flag } from "../components/Flag";
 
 // Why the game ended: the newest game_end event's summary, or else one line per struck ship
@@ -35,7 +35,7 @@ function gameEndReasons(game: Game): string[] {
 
 // 'The British win', or 'P1 wins' for a side with no nation
 function winnerText(game: Game, winner: Side): string {
-  return `${sideLabel(game, winner, true)} ${sideVerb(game, winner, "win", "wins")}`;
+  return sideSubject(game, winner, "win", "wins");
 }
 
 const MAP_HEX_SIZE = 38;
@@ -314,7 +314,7 @@ export function GamePage() {
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
       // The combat controls unmount, so drop their arc, target and any arc request in flight
       handleClearArc();
-      urgent.push(updatedGame.winner ? `${winnerText(updatedGame, updatedGame.winner as Side)}!` : "Game ended in a draw!");
+      urgent.push(updatedGame.winner ? `${winnerText(updatedGame, updatedGame.winner)}!` : "Game ended in a draw!");
     }
 
     if (urgent.length > 0) {
@@ -419,7 +419,7 @@ export function GamePage() {
   // The unfouling panel takes the ship action panel's place for the whole phase
   const showUnfouling = game.phase === 'unfouling' && !game.game_ended;
   const rightPanelOpen = showUnfouling || (isPanelOpen && selectedShip !== null);
-  const winnerNationality = game.winner ? sideNationality(game, game.winner as Side) : undefined;
+  const winnerNationality = game.winner ? sideNationality(game, game.winner) : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
@@ -472,7 +472,7 @@ export function GamePage() {
             fontSize: '24px',
             fontWeight: 'bold'
           }}>
-            {game.winner ? `${winnerText(game, game.winner as Side).toUpperCase()}!` : 'DRAW!'}
+            {game.winner ? `${winnerText(game, game.winner).toUpperCase()}!` : 'DRAW!'}
           </h2>
           <p style={{ margin: 0, color: '#ddd', fontSize: '14px' }}>
             Game Over

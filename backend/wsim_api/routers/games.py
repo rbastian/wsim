@@ -26,7 +26,7 @@ from wsim_core.engine.movement_parser import (
     is_no_movement,
     parse_movement,
 )
-from wsim_core.engine.nations import side_label, side_verb
+from wsim_core.engine.nations import side_label, side_subject
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
 from wsim_core.engine.rng import create_rng
 from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
@@ -755,9 +755,8 @@ async def fire_broadside(
 
     side = firing_ship.side.value
     if game.combat_done[side]:
-        name = side_label(side, game.nationalities, sentence=True)
-        verb = side_verb(side, game.nationalities, "are", "is")
-        raise HTTPException(status_code=400, detail=f"{name} {verb} done firing")
+        subject = side_subject(side, game.nationalities, "are", "is")
+        raise HTTPException(status_code=400, detail=f"{subject} done firing")
 
     # Parse broadside and aim
     broadside = Broadside.L if request.broadside == "L" else Broadside.R

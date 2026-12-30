@@ -5,7 +5,7 @@
 import { useState, useEffect } from "react";
 import type { Ship, Game, Broadside, AimPoint, BroadsideArcResponse } from "../types/game";
 import { api } from "../api/client";
-import { sideLabel, sideVerb } from "../utils/nations";
+import { sideSubject } from "../utils/nations";
 
 interface CombatControlsProps {
   ship: Ship;
@@ -191,7 +191,7 @@ export function CombatControls({
           id="combat-done-reason"
           style={{ margin: "0 0 12px 0", fontSize: "13px", color: "#5a4a3a", fontStyle: "italic" }}
         >
-          {sideLabel(game, ship.side, true)} {sideVerb(game, ship.side, "are", "is")} done firing
+          {sideSubject(game, ship.side, "are", "is")} done firing
         </p>
       )}
 
