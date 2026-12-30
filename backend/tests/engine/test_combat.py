@@ -2,7 +2,7 @@
 
 import pytest
 
-from wsim_core.engine.arc import ship_range
+from wsim_core.engine.arc import hex_distance, ship_range
 from wsim_core.engine.combat import (
     HitTables,
     apply_pending_broadsides,
@@ -590,6 +590,18 @@ class TestGetLegalTargets:
         assert len(targets) == 2
         target_ids = {t.id for t in targets}
         assert target_ids == {"enemy1", "enemy2"}
+
+    def test_closest_target_ranks_by_ship_to_ship_range(self, firing_ship):
+        """Both enemies are at range 2 although their bows are 3 and 2 hexes away."""
+        north = enemy((7, 3), Facing.N, id="north")
+        abeam = enemy((7, 5), Facing.N, id="abeam")
+        assert hex_distance(firing_ship.bow_hex, north.bow_hex) == 3
+        assert hex_distance(firing_ship.bow_hex, abeam.bow_hex) == 2
+
+        all_ships = {"firing": firing_ship, "north": north, "abeam": abeam}
+        targets = get_legal_targets(firing_ship, all_ships, Broadside.R)
+
+        assert {t.id for t in targets} == {"north", "abeam"}
 
     def test_struck_ship_not_targetable(self, firing_ship):
         """Test that struck ships cannot be targeted."""

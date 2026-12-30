@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from wsim_api.main import app
 from wsim_api.routers.games import auto_submit_struck_sides
 from wsim_api.store import get_game_store
+from wsim_core.engine.arc import ship_range
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import HitResult
 from wsim_core.engine.movement_executor import calculate_stern_from_bow
@@ -2411,6 +2412,28 @@ class TestBroadsideFireLog:
         assert response.json()["detail"] == (
             "No guns can fire at range 3: carronades fire only at range 2 or less"
         )
+
+    @pytest.mark.parametrize(("target_bow", "listed"), [((8, 10), True), ((7, 10), False)])
+    def test_carronade_only_arc_lists_targets_within_range_2_only(
+        self, game_id: str, target_bow: tuple[int, int], listed: bool
+    ) -> None:
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p1_frigate_1"].guns_L = 0
+        game.ships["p1_frigate_1"].carronades_L = 4
+        store.update_game(game)
+        place_ship(game_id, "p2_frigate_1", target_bow, Facing.N)
+        game = store.get_game(game_id)
+        assert game is not None
+        assert ship_range(game.ships["p1_frigate_1"], game.ships["p2_frigate_1"]) == (
+            2 if listed else 3
+        )
+
+        data = client.get(f"/games/{game_id}/ships/p1_frigate_1/broadside/L/arc").json()
+
+        assert "p2_frigate_1" in data["ships_in_arc"]
+        assert ("p2_frigate_1" in data["valid_targets"]) is listed
 
     def test_damage_event_reports_losses_capped_at_what_the_target_had(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
