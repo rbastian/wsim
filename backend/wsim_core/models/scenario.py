@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field, model_validator
 
-from .common import Facing, LoadState, Nationality, Side, WindDirection
+from .common import CrewQuality, Facing, LoadState, Nationality, Side, WindDirection
 
 
 class MapConfig(BaseModel):
@@ -76,6 +76,9 @@ class ScenarioShip(BaseModel):
     crew: int = Field(ge=1, description="Initial crew points")
     marines: int = Field(ge=0, description="Initial marine points")
     initial_load: ShipInitialLoad = Field(description="Initial broadside load state")
+    crew_quality: CrewQuality | None = Field(
+        default=None, description="Crew quality (missing = the side's nation default)"
+    )
 
 
 class Scenario(BaseModel):

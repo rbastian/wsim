@@ -6,7 +6,15 @@ from pathlib import Path
 
 import pytest
 
-from wsim_core.models.common import Facing, GamePhase, LoadState, Nationality, Side, WindDirection
+from wsim_core.models.common import (
+    CrewQuality,
+    Facing,
+    GamePhase,
+    LoadState,
+    Nationality,
+    Side,
+    WindDirection,
+)
 from wsim_core.models.game import Game
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
@@ -178,6 +186,29 @@ def test_load_game_without_track_maxima(temp_save_dir, sample_game):
     assert loaded_ship.rigging_max == loaded_ship.rigging
     assert loaded_ship.crew_max == loaded_ship.crew
     assert loaded_ship.marines_max == loaded_ship.marines
+
+
+def test_load_game_without_crew_quality(temp_save_dir, sample_game):
+    """A saved game written before crew quality existed loads its ships as average."""
+    persistence = GamePersistence(temp_save_dir)
+    file_path = persistence.save_game(sample_game)
+
+    data = json.loads(file_path.read_text())
+    for ship in data["ships"].values():
+        del ship["crew_quality"]
+    file_path.write_text(json.dumps(data))
+
+    loaded = persistence.load_game(sample_game.id)
+
+    assert all(ship.crew_quality == CrewQuality.AVERAGE for ship in loaded.ships.values())
+
+
+def test_load_game_keeps_crew_quality(temp_save_dir, sample_game):
+    persistence = GamePersistence(temp_save_dir)
+    sample_game.ships["ship1"].crew_quality = CrewQuality.CRACK
+    persistence.save_game(sample_game)
+
+    assert persistence.load_game(sample_game.id).ships["ship1"].crew_quality == CrewQuality.CRACK
 
 
 def test_load_game_without_nationalities(temp_save_dir, sample_game):

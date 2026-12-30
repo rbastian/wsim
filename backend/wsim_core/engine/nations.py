@@ -2,9 +2,21 @@
 
 from collections.abc import Mapping
 
-from wsim_core.models.common import Nationality, Side
+from wsim_core.models.common import CrewQuality, Nationality, Side
 
 _LABELS = {Nationality.BRITISH: "British", Nationality.FRENCH: "French"}
+
+_CREW_QUALITY = {Nationality.BRITISH: CrewQuality.CRACK, Nationality.FRENCH: CrewQuality.AVERAGE}
+
+
+def nation_crew_quality(nationality: Nationality | None) -> CrewQuality:
+    """The crew quality a nation's ships have unless the scenario says otherwise.
+
+    A side without a nation has average crews.
+    """
+    if nationality is None:
+        return CrewQuality.AVERAGE
+    return _CREW_QUALITY[nationality]
 
 
 def side_label(
