@@ -2397,13 +2397,16 @@ class TestBroadsideFireLog:
 
         assert event["metadata"]["range"] == 6
 
-    def test_carronades_alone_cannot_fire_beyond_range_2(self, game_id: str) -> None:
+    def arm_carronades_only(self, game_id: str) -> None:
         store = get_game_store()
         game = store.get_game(game_id)
         assert game is not None
         game.ships["p1_frigate_1"].guns_L = 0
         game.ships["p1_frigate_1"].carronades_L = 4
         store.update_game(game)
+
+    def test_carronades_alone_cannot_fire_beyond_range_2(self, game_id: str) -> None:
+        self.arm_carronades_only(game_id)
         place_ship(game_id, "p2_frigate_1", (7, 10), Facing.N)
 
         response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
@@ -2413,27 +2416,20 @@ class TestBroadsideFireLog:
             "No guns can fire at range 3: carronades fire only at range 2 or less"
         )
 
-    @pytest.mark.parametrize(("target_bow", "listed"), [((8, 10), True), ((7, 10), False)])
+    @pytest.mark.parametrize(("target_bow", "expected_range"), [((8, 10), 2), ((7, 10), 3)])
     def test_carronade_only_arc_lists_targets_within_range_2_only(
-        self, game_id: str, target_bow: tuple[int, int], listed: bool
+        self, game_id: str, target_bow: tuple[int, int], expected_range: int
     ) -> None:
-        store = get_game_store()
-        game = store.get_game(game_id)
-        assert game is not None
-        game.ships["p1_frigate_1"].guns_L = 0
-        game.ships["p1_frigate_1"].carronades_L = 4
-        store.update_game(game)
+        self.arm_carronades_only(game_id)
         place_ship(game_id, "p2_frigate_1", target_bow, Facing.N)
-        game = store.get_game(game_id)
+        game = get_game_store().get_game(game_id)
         assert game is not None
-        assert ship_range(game.ships["p1_frigate_1"], game.ships["p2_frigate_1"]) == (
-            2 if listed else 3
-        )
+        assert ship_range(game.ships["p1_frigate_1"], game.ships["p2_frigate_1"]) == expected_range
 
         data = client.get(f"/games/{game_id}/ships/p1_frigate_1/broadside/L/arc").json()
 
         assert "p2_frigate_1" in data["ships_in_arc"]
-        assert ("p2_frigate_1" in data["valid_targets"]) is listed
+        assert ("p2_frigate_1" in data["valid_targets"]) is (expected_range <= 2)
 
     def test_damage_event_reports_losses_capped_at_what_the_target_had(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str

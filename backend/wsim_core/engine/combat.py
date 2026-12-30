@@ -85,6 +85,11 @@ def guns_firing(ship: Ship, broadside: Broadside, distance: int) -> int:
     return ship.guns_L if broadside == Broadside.L else ship.guns_R
 
 
+def can_reach(firing_ship: Ship, target_ship: Ship, broadside: Broadside) -> bool:
+    """Whether any gun of the broadside can fire at the target's range."""
+    return guns_firing(firing_ship, broadside, ship_range(firing_ship, target_ship)) > 0
+
+
 def fire_refusal(
     firing_ship: Ship, target_ship: Ship, broadside: Broadside, aim: AimPoint
 ) -> str | None:
@@ -92,7 +97,7 @@ def fire_refusal(
     distance = ship_range(firing_ship, target_ship)
     if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
         return f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging"
-    if guns_firing(firing_ship, broadside, distance) == 0:
+    if not can_reach(firing_ship, target_ship, broadside):
         return (
             f"No guns can fire at range {distance}: "
             f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"

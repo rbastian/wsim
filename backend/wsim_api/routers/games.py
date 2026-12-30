@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from wsim_core.engine.arc import get_broadside_arc_hexes, ship_range
+from wsim_core.engine.arc import get_broadside_arc_hexes
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import (
     HitTables,
@@ -13,9 +13,9 @@ from wsim_core.engine.combat import (
     broadside_fire_summary,
     broadside_guns,
     can_fire_broadside,
+    can_reach,
     fire_refusal,
     get_legal_targets,
-    guns_firing,
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
@@ -1027,9 +1027,7 @@ async def get_broadside_arc_info(
     )
     # Drop targets that no gun of the broadside can reach (carronades beyond range 2)
     valid_target_ids = [
-        target.id
-        for target in valid_targets_ships
-        if guns_firing(ship, broadside_enum, ship_range(ship, target)) > 0
+        target.id for target in valid_targets_ships if can_reach(ship, target, broadside_enum)
     ]
 
     # Calculate closest distance for display
