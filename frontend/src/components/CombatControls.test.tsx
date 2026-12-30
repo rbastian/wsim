@@ -220,6 +220,25 @@ describe("CombatControls fire preview", () => {
     expect(screen.getByText(/Table 5 /)).toBeInTheDocument();
   });
 
+  it("drops the old preview when the same target is chosen again and the retry fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let rejectRetry: (reason: Error) => void = () => {};
+    mockedApi.getCombatPreview
+      .mockResolvedValueOnce(preview())
+      .mockReturnValueOnce(new Promise((_, reject) => (rejectRetry = reject)));
+    const { container } = renderControls([vengeur], arc([vengeur], [vengeur]));
+
+    const user = await selectTarget("Vengeur");
+    await screen.findByText(/^Range 3, 10 guns/);
+    await user.click(screen.getByRole("radio", { name: /Port broadside/ }));
+    await user.click(screen.getByRole("button", { name: /^Target Vengeur,/ }));
+
+    expect(mockedApi.getCombatPreview).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("#combat-preview")).toBeNull();
+    await act(async () => rejectRetry(new Error("Server down")));
+    expect(container.querySelector("#combat-preview")).toBeNull();
+  });
+
   it("does not ask again when a poll brings a new game", async () => {
     const arcData = arc([vengeur], [vengeur]);
     const { rerender } = render(controls(combatGame([vengeur]), arcData));

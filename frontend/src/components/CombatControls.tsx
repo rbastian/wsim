@@ -221,6 +221,8 @@ export function CombatControls({
 
   const handleTargetSelect = (targetId: string, distance: number) => {
     setSelectedTarget(targetId);
+    // A new choice asks for a new preview; the old one must not show while it loads or fails
+    setPreview(null);
     if (distance > HULL_MAX_RANGE) setSelectedAim("rigging");
   };
 
