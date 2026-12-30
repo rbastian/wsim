@@ -5,6 +5,7 @@ import type { Ship as ShipData, Facing } from '../types/game';
 import type { HexLayout } from '../types/hex';
 import { hexToPixel } from '../types/hex';
 import { FACING_SCREEN_ANGLES } from '../types/facing';
+import { getShipColor } from '../utils/sideColor';
 
 interface ShipProps {
   ship: ShipData;
@@ -41,16 +42,6 @@ function getFacingArrowPoints(center: { x: number; y: number }, hexSize: number,
   const baseRightY = center.y + Math.sin(angle + Math.PI / 2) * (arrowWidth / 2);
 
   return `${tipX},${tipY} ${baseLeftX},${baseLeftY} ${baseRightX},${baseRightY}`;
-}
-
-// Get ship color based on side and state
-function getShipColor(side: string, struck: boolean): string {
-  if (struck) {
-    return '#6a6a6a'; // --struck-gray
-  }
-
-  // Player colors based on UX redesign
-  return side === 'P1' ? '#3a5ba7' : '#a73a3a'; // --player-1 / --player-2
 }
 
 // Get stroke color and width based on ship state

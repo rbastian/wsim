@@ -425,6 +425,7 @@ export function GamePage() {
         onGameUpdate={handleGameUpdate}
         onActionError={handleActionError}
         shipReadyState={shipReadyState}
+        selectedShip={selectedShip}
       />
 
       {connectionLost && (

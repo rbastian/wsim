@@ -3,7 +3,9 @@
 import { WindRose } from "./WindRose";
 import { TurnPhaseIndicator } from "./TurnPhaseIndicator";
 import { PhaseActionButton } from "./PhaseActionButton";
-import type { Game } from "../types/game";
+import type { Game, Ship } from "../types/game";
+import { getShipColor } from "../utils/sideColor";
+import { windAttitude } from "../utils/windMovement";
 
 interface TopHUDProps {
   game: Game;
@@ -11,9 +13,11 @@ interface TopHUDProps {
   // Told of each failed action, so the page can refetch a game that changed under it
   onActionError?: (err: unknown) => void;
   shipReadyState: Map<string, boolean>;
+  // The ship whose heading and attitude the wind rose shows, in every phase
+  selectedShip?: Ship | null;
 }
 
-export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState }: TopHUDProps) {
+export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState, selectedShip }: TopHUDProps) {
   // Calculate ready count for planning phase
   const getReadyStats = () => {
     if (game.phase !== 'planning') return null;
@@ -26,6 +30,14 @@ export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState }: To
   };
 
   const readyStats = getReadyStats();
+  const heading = selectedShip && !selectedShip.struck
+    ? {
+        name: selectedShip.name,
+        facing: selectedShip.facing,
+        sideColor: getShipColor(selectedShip.side, false),
+        attitude: windAttitude(selectedShip.facing, game.wind_direction),
+      }
+    : undefined;
   return (
     <div
       className="top-hud"
@@ -56,8 +68,8 @@ export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState }: To
       />
 
       {/* Left: Wind Rose */}
-      <div className="wind-rose-container" style={{ flex: '0 0 auto' }}>
-        <WindRose direction={game.wind_direction} size={60} />
+      <div style={{ flex: '0 0 auto' }}>
+        <WindRose direction={game.wind_direction} size={64} heading={heading} />
       </div>
 
       {/* Center: Turn and Phase Indicator */}

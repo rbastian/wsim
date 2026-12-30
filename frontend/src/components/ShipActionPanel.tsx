@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import type { Ship, Game } from "../types/game";
 import { fouledPartnerNames } from "../types/fouling";
 import { DamageTrack } from "./DamageTrack";
+import { getShipColor } from "../utils/sideColor";
 
 // Width of the panel at desktop sizes. GamePage keeps the event log clear of it.
 export const SHIP_ACTION_PANEL_WIDTH = "360px";
@@ -75,11 +76,6 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
 
   const partnerNames = fouledPartnerNames(selectedShip, game.ships);
 
-  // Helper to get side color
-  const getSideColor = (side: string): string => {
-    return side === "P1" ? "#3a5ba7" : "#a73a3a";
-  };
-
   return (
     <aside
       id={id}
@@ -140,7 +136,7 @@ export function ShipActionPanel({ id = "ship-action-panel", isOpen, selectedShip
               borderRadius: "4px",
               fontSize: "12px",
               fontWeight: 600,
-              backgroundColor: getSideColor(selectedShip.side),
+              backgroundColor: getShipColor(selectedShip.side, false),
               color: "white",
             }}
           >

@@ -76,6 +76,11 @@
     height: 50px !important;
   }
 
+  /* The rose alone, so the compass keeps its footprint; the svg's label still reads the caption */
+  .wind-rose-caption {
+    display: none;
+  }
+
   .turn-number {
     font-size: 20px !important;
   }
