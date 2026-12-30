@@ -1,5 +1,6 @@
 """Victory condition checking and game end detection."""
 
+from wsim_core.engine.nations import side_subject
 from wsim_core.models.common import GamePhase
 from wsim_core.models.events import EventLogEntry
 from wsim_core.models.game import Game
@@ -47,16 +48,17 @@ def check_first_struck(game: Game) -> VictoryResult:
         return VictoryResult(game_ended=False)
 
     if len({ship.side for ship in struck_ships}) > 1:
-        return VictoryResult(game_ended=True, winner=None, reason="Both sides struck: draw")
+        return VictoryResult(game_ended=True, winner=None, reason="Both sides struck: a draw")
 
     # Find which side struck first
     struck_ship = struck_ships[0]
     winner = "P2" if struck_ship.side == "P1" else "P1"
+    victor = side_subject(winner, game.nationalities, "are", "is")
 
     return VictoryResult(
         game_ended=True,
         winner=winner,
-        reason=f"Ship {struck_ship.name} ({struck_ship.side}) has struck",
+        reason=f"{struck_ship.name} strikes her colours. {victor} victorious.",
         details={"struck_ship_id": struck_ship.id, "struck_ship_name": struck_ship.name},
     )
 
@@ -85,12 +87,11 @@ def check_score_after_turns(game: Game) -> VictoryResult:
     p2_hull = sum(ship.hull for ship in p2_ships)
 
     # Determine winner
-    if p1_hull > p2_hull:
-        winner = "P1"
-        reason = f"P1 wins on hull points: {p1_hull} vs {p2_hull}"
-    elif p2_hull > p1_hull:
-        winner = "P2"
-        reason = f"P2 wins on hull points: {p2_hull} vs {p1_hull}"
+    if p1_hull != p2_hull:
+        winner = "P1" if p1_hull > p2_hull else "P2"
+        victor = side_subject(winner, game.nationalities, "win", "wins")
+        high, low = max(p1_hull, p2_hull), min(p1_hull, p2_hull)
+        reason = f"{victor} on hull points: {high} vs {low}"
     else:
         winner = None
         reason = f"Draw: both sides have {p1_hull} hull points"
@@ -101,6 +102,11 @@ def check_score_after_turns(game: Game) -> VictoryResult:
         reason=reason,
         details={"p1_hull": p1_hull, "p2_hull": p2_hull, "turn_limit": game.turn_limit},
     )
+
+
+def _lost_two_ships(side: str, game: Game) -> str:
+    """'The French have lost two ships', or 'P2 has lost two ships' with no nation."""
+    return f"{side_subject(side, game.nationalities, 'have', 'has')} lost two ships"
 
 
 def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
@@ -135,7 +141,7 @@ def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
         return VictoryResult(
             game_ended=True,
             winner="P2",
-            reason=f"P1 has lost two ships: {', '.join(struck_ships[:2])}",
+            reason=f"{_lost_two_ships('P1', game)}: {', '.join(struck_ships[:2])}",
             details={"p1_struck": p1_struck_count, "p2_struck": p2_struck_count},
         )
     elif p2_struck_count >= 2:
@@ -143,7 +149,7 @@ def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
         return VictoryResult(
             game_ended=True,
             winner="P1",
-            reason=f"P2 has lost two ships: {', '.join(struck_ships[:2])}",
+            reason=f"{_lost_two_ships('P2', game)}: {', '.join(struck_ships[:2])}",
             details={"p1_struck": p1_struck_count, "p2_struck": p2_struck_count},
         )
 

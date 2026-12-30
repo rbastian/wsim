@@ -295,7 +295,7 @@ class TestMarkReady:
         )
 
         assert response.status_code == 400
-        assert "not submitted orders" in response.json()["detail"].lower()
+        assert response.json()["detail"] == "British orders have not been submitted"
 
 
 class TestResolveMovement:
@@ -381,8 +381,7 @@ class TestResolveMovement:
 
         response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
         assert response.status_code == 400
-        assert "p1" in response.json()["detail"].lower()
-        assert "not submitted" in response.json()["detail"].lower()
+        assert response.json()["detail"] == "British orders have not been submitted"
 
     def test_resolve_movement_p2_orders_missing(self) -> None:
         """Test resolving movement when P2 hasn't submitted orders."""
@@ -399,8 +398,7 @@ class TestResolveMovement:
 
         response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
         assert response.status_code == 400
-        assert "p2" in response.json()["detail"].lower()
-        assert "not submitted" in response.json()["detail"].lower()
+        assert response.json()["detail"] == "French orders have not been submitted"
 
     def test_submit_orders_refuses_malformed_movement_string(self) -> None:
         """Malformed notation is refused at submit, with the ship's name."""
@@ -1005,7 +1003,9 @@ class TestVictoryConditionsDuringGameplay:
         victory_event = game_state["event_log"][-1]
         assert victory_event["event_type"] == "game_end"
         assert victory_event["metadata"]["winner"] == "P1"
-        assert "struck" in victory_event["summary"].lower()
+        assert victory_event["summary"] == (
+            "Vengeur strikes her colours. The British are victorious."
+        )
 
     def test_victory_by_turn_limit_during_reload_phase(self) -> None:
         """Test that victory condition is checked at turn limit during reload phase.
@@ -1490,7 +1490,7 @@ class TestStruckShipOrders:
         )
         assert response.status_code == 400
         detail = response.json()["detail"]
-        assert "FS Mouche" in detail
+        assert "Mouche" in detail
         assert "has struck" in detail
 
     def test_missing_orders_reported_before_struck_order(self) -> None:
@@ -1521,7 +1521,7 @@ class TestStruckShipOrders:
         )
         assert response.status_code == 400
         detail = response.json()["detail"]
-        assert "P2 Sloop A" in detail
+        assert "Alouette" in detail
         assert "p2_sloop_1" not in detail
 
     def test_missing_orders_names_two_ships_in_side_order(self) -> None:
@@ -1534,7 +1534,7 @@ class TestStruckShipOrders:
         )
         assert response.status_code == 400
         detail = response.json()["detail"]
-        assert "P2 Sloop A, P2 Sloop B" in detail
+        assert "Alouette, Fauvette" in detail
         assert "p2_sloop" not in detail
 
     def test_all_struck_side_is_submitted_and_ready_next_turn(self) -> None:
@@ -1573,7 +1573,7 @@ class TestStruckShipOrders:
             json={"side": "P2", "orders": []},
         )
         assert response.status_code == 400
-        assert response.json()["detail"] == "All of P2's ships have struck"
+        assert response.json()["detail"] == "All of the French ships have struck"
 
         response = client.post(f"/games/{game_id}/turns/2/ready", json={"side": "P2"})
         assert response.status_code == 200
@@ -2031,7 +2031,7 @@ class TestUnfoulingPhase:
             "unfouled": True,
         }
         assert "HMS Swift" in events[0]["summary"]
-        assert "FS Vengeur" in events[0]["summary"]
+        assert "Vengeur" in events[0]["summary"]
         assert events[1]["metadata"] == {"ship_ids": ["p1_frigate_1", "p2_frigate_1"]}
         assert response.json()["state"]["event_log"][-2:] == events
 
@@ -2119,7 +2119,7 @@ class TestUnfoulingRefusals:
             game_id,
             response,
             400,
-            "HMS Swift has already tried to unfoul from FS Vengeur this turn",
+            "HMS Swift has already tried to unfoul from Vengeur this turn",
         )
         self.assert_unchanged(game_id, before)
 
@@ -2183,7 +2183,7 @@ class TestUnfoulingRefusals:
 
         response = attempt_unfouling(game_id, "p1_frigate_1", "p2_brig_1", cut_rigging=True)
 
-        self.assert_refused(game_id, response, 400, "HMS Arrow is not fouled with FS Mouche")
+        self.assert_refused(game_id, response, 400, "HMS Arrow is not fouled with Mouche")
         self.assert_unchanged(game_id, before)
 
     def test_pair_fouled_this_turn_is_refused(self) -> None:
@@ -2193,7 +2193,7 @@ class TestUnfoulingRefusals:
 
         response = attempt_unfouling(game_id)
 
-        self.assert_refused(game_id, response, 400, "HMS Swift and FS Vengeur fouled this turn")
+        self.assert_refused(game_id, response, 400, "HMS Swift and Vengeur fouled this turn")
         self.assert_unchanged(game_id, before)
 
     @pytest.mark.parametrize(
@@ -2283,7 +2283,7 @@ class TestBroadsideFireLog:
 
     @pytest.fixture
     def game_id(self) -> str:
-        """A game in the combat phase with FS Vengeur in HMS Swift's left broadside arc."""
+        """A game in the combat phase with Vengeur in HMS Swift's left broadside arc."""
         return frigates_in_combat()
 
     def fire(
@@ -2306,7 +2306,7 @@ class TestBroadsideFireLog:
         event = self.fire(monkeypatch, game_id, "hull", hits=2, crew_casualties=2)
 
         assert event["summary"] == (
-            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): "
+            "HMS Swift fired L broadside at Vengeur (aimed at hull): "
             "Hull -2, Crew -2 at end of combat"
         )
         metadata = event["metadata"]
@@ -2338,7 +2338,7 @@ class TestBroadsideFireLog:
         event = self.fire(monkeypatch, game_id, "hull", hits=0)
 
         assert event["summary"] == (
-            "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage at end of combat"
+            "HMS Swift fired L broadside at Vengeur (aimed at hull): no damage at end of combat"
         )
 
     def test_damage_event_reports_losses_capped_at_what_the_target_had(
@@ -2358,13 +2358,15 @@ class TestBroadsideFireLog:
         damage = [e for e in events if e["event_type"] == "damage_applied"]
         assert len(damage) == 1
         assert damage[0]["metadata"]["hull_lost"] == 1
-        assert damage[0]["summary"] == "FS Vengeur takes Hull -1 (from HMS Swift)"
+        assert damage[0]["summary"] == (
+            "Vengeur takes Hull -1 (from HMS Swift); Vengeur strikes her colours"
+        )
 
 
 def frigates_in_combat(scenario_id: str = "mvp_frigate_duel_v1") -> str:
     """A game in the combat phase with each frigate in the other's broadside arc.
 
-    FS Vengeur is in HMS Swift's left arc; HMS Swift is in FS Vengeur's right arc.
+    Vengeur is in HMS Swift's left arc; HMS Swift is in Vengeur's right arc.
     """
     game_id = create_test_game(scenario_id)["game_id"]
     place_ship(game_id, "p1_frigate_1", (10, 10), Facing.N)
@@ -2505,7 +2507,8 @@ class TestSimultaneousFire:
         damage = [e for e in events if e["event_type"] == "damage_applied"]
         assert len(damage) == 1
         assert (
-            damage[0]["summary"] == "FS Tempete takes Hull -4, Crew -2 (from HMS Arrow, HMS Kite)"
+            damage[0]["summary"] == "Tempete takes Hull -4, Crew -2 (from HMS Arrow, HMS Kite); "
+            "Tempete strikes her colours"
         )
         metadata = damage[0]["metadata"]
         assert (metadata["hull_lost"], metadata["crew_lost"]) == (4, 2)
@@ -2526,7 +2529,8 @@ class TestSimultaneousFire:
         state = response.json()["state"]
         assert state["game_ended"] is True
         assert state["winner"] is None
-        assert response.json()["events"][-1]["summary"] == "Both sides struck: draw"
+        assert response.json()["events"][-1]["summary"] == "Both sides struck: a draw"
+        assert all("Side." not in e["summary"] for e in state["event_log"])
 
     def test_both_sides_losing_two_ships_in_one_phase_is_a_draw(
         self, monkeypatch: pytest.MonkeyPatch
@@ -2553,7 +2557,7 @@ class TestSimultaneousFire:
         response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
 
         assert response.status_code == 400
-        assert response.json()["detail"] == "P1 is done firing"
+        assert response.json()["detail"] == "The British are done firing"
 
     def test_fire_in_an_ended_game_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         game_id = frigates_in_combat()

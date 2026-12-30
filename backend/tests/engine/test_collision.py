@@ -43,7 +43,7 @@ def ship_p2_at_12_10() -> Ship:
     """Create P2 ship at position (12,10) facing west."""
     return Ship(
         id="p2_ship_1",
-        name="FS Vengeur",
+        name="Vengeur",
         side=Side.P2,
         bow_hex=HexCoord(col=12, row=10),
         stern_hex=HexCoord(col=13, row=10),

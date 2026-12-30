@@ -254,7 +254,7 @@ describe("GamePage polling", () => {
       await openSwift();
       fireEvent.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
       await advance(0);
-      fireEvent.click(within(shipPanel()).getByRole("button", { name: /^Target FS Vengeur/ }));
+      fireEvent.click(within(shipPanel()).getByRole("button", { name: /^Target Vengeur/ }));
       fireEvent.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
       await advance(0);
       expect(within(shipPanel()).getByText("Network error: offline")).toBeInTheDocument();

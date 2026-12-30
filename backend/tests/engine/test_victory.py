@@ -10,7 +10,7 @@ from wsim_core.engine.victory import (
     check_victory_condition,
     create_victory_event,
 )
-from wsim_core.models.common import Facing, GamePhase, LoadState, WindDirection
+from wsim_core.models.common import Facing, GamePhase, LoadState, Nationality, Side, WindDirection
 from wsim_core.models.game import Game
 from wsim_core.models.hex import HexCoord
 from wsim_core.models.ship import Ship
@@ -109,10 +109,7 @@ def test_check_first_struck_p1_ship_struck(base_game):
 
     assert result.game_ended is True
     assert result.winner == "P2"
-    assert result.reason is not None
-    assert "HMS Victory" in result.reason
-    assert "P1" in result.reason
-    assert "struck" in result.reason.lower()
+    assert result.reason == "HMS Victory strikes her colours. P2 is victorious."
 
 
 def test_check_first_struck_p2_ship_struck(base_game):
@@ -124,10 +121,7 @@ def test_check_first_struck_p2_ship_struck(base_game):
 
     assert result.game_ended is True
     assert result.winner == "P1"
-    assert result.reason is not None
-    assert "USS Constitution" in result.reason
-    assert "P2" in result.reason
-    assert "struck" in result.reason.lower()
+    assert result.reason == "USS Constitution strikes her colours. P1 is victorious."
 
 
 def test_check_score_after_turns_not_reached(base_game):
@@ -469,7 +463,7 @@ def test_multiple_victory_conditions_first_struck_takes_precedence(base_game):
     assert result.game_ended is True
     assert result.winner == "P2"
     assert result.reason is not None
-    assert "struck" in result.reason.lower()
+    assert "strikes her colours" in result.reason
 
 
 def test_score_after_turns_exact_turn_limit(base_game):
@@ -550,7 +544,7 @@ def test_check_first_struck_both_sides_struck_is_a_draw(base_game):
 
     assert result.game_ended is True
     assert result.winner is None
-    assert result.reason == "Both sides struck: draw"
+    assert result.reason == "Both sides struck: a draw"
 
 
 def test_check_first_side_struck_two_ships_both_sides_is_a_draw(base_game):
@@ -567,3 +561,99 @@ def test_check_first_side_struck_two_ships_both_sides_is_a_draw(base_game):
     assert result.game_ended is True
     assert result.winner is None
     assert result.reason == "Both sides lost two ships: draw"
+
+
+BRITISH_AND_FRENCH = {Side.P1: Nationality.BRITISH, Side.P2: Nationality.FRENCH}
+
+
+def add_struck_ship(game: Game, ship_id: str, side: str) -> None:
+    """Add a struck copy of ship1 to the game on the given side."""
+    game.ships[ship_id] = game.ships["ship1"].model_copy(
+        update={"id": ship_id, "name": f"Ship {ship_id}", "side": side, "struck": True}
+    )
+
+
+@pytest.mark.parametrize(
+    ("struck_id", "reason"),
+    [
+        ("ship1", "HMS Victory strikes her colours. The French are victorious."),
+        ("ship2", "USS Constitution strikes her colours. The British are victorious."),
+    ],
+)
+def test_first_struck_reason_names_the_victorious_nation(base_game, struck_id, reason):
+    base_game.nationalities = BRITISH_AND_FRENCH
+    base_game.ships[struck_id].struck = True
+
+    assert check_first_struck(base_game).reason == reason
+
+
+def test_both_sides_struck_reason_with_nationalities(base_game):
+    base_game.nationalities = BRITISH_AND_FRENCH
+    base_game.ships["ship1"].struck = True
+    base_game.ships["ship2"].struck = True
+
+    assert check_first_struck(base_game).reason == "Both sides struck: a draw"
+
+
+@pytest.mark.parametrize(
+    ("nationalities", "p1_hull", "p2_hull", "reason"),
+    [
+        (BRITISH_AND_FRENCH, 12, 8, "The British win on hull points: 12 vs 8"),
+        (BRITISH_AND_FRENCH, 6, 10, "The French win on hull points: 10 vs 6"),
+        ({}, 12, 8, "P1 wins on hull points: 12 vs 8"),
+        ({}, 6, 10, "P2 wins on hull points: 10 vs 6"),
+    ],
+)
+def test_hull_points_reason(base_game, nationalities, p1_hull, p2_hull, reason):
+    base_game.nationalities = nationalities
+    base_game.turn_number = base_game.turn_limit = 20
+    base_game.ships["ship1"].hull = p1_hull
+    base_game.ships["ship2"].hull = p2_hull
+
+    assert check_score_after_turns(base_game).reason == reason
+
+
+@pytest.mark.parametrize(
+    ("nationalities", "losing_side", "reason"),
+    [
+        (BRITISH_AND_FRENCH, "P1", "The British have lost two ships: HMS Victory, Ship s3"),
+        (BRITISH_AND_FRENCH, "P2", "The French have lost two ships: USS Constitution, Ship s3"),
+        ({}, "P1", "P1 has lost two ships: HMS Victory, Ship s3"),
+        ({}, "P2", "P2 has lost two ships: USS Constitution, Ship s3"),
+    ],
+)
+def test_two_ships_lost_reason(base_game, nationalities, losing_side, reason):
+    base_game.nationalities = nationalities
+    base_game.ships["ship1" if losing_side == "P1" else "ship2"].struck = True
+    add_struck_ship(base_game, "s3", losing_side)
+
+    assert check_first_side_struck_two_ships(base_game).reason == reason
+
+
+@pytest.mark.parametrize("nationalities", [BRITISH_AND_FRENCH, {}])
+@pytest.mark.parametrize(
+    ("victory_condition", "struck"),
+    [
+        ("first_struck", ["ship1"]),
+        ("first_struck", ["ship1", "ship2"]),
+        ("score_after_turns", []),
+        ("first_side_struck_two_ships", ["ship1", "s3"]),
+        ("first_side_struck_two_ships", ["ship1", "s3", "ship2", "s4"]),
+    ],
+)
+def test_no_reason_shows_the_side_enum_repr(base_game, nationalities, victory_condition, struck):
+    base_game.nationalities = nationalities
+    base_game.victory_condition = victory_condition
+    base_game.turn_number = base_game.turn_limit = 20
+    base_game.ships["ship2"].hull = 5
+    add_struck_ship(base_game, "s3", "P1")
+    add_struck_ship(base_game, "s4", "P2")
+    for ship in base_game.ships.values():
+        ship.struck = ship.id in struck
+
+    result = check_victory_condition(base_game)
+
+    assert result.reason
+    assert "Side." not in result.reason
+    event = create_victory_event(result, base_game.turn_number, GamePhase.COMBAT)
+    assert "Side." not in event.summary

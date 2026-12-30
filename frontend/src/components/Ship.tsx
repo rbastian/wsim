@@ -20,6 +20,8 @@ interface ShipProps {
   isSelectedTarget?: boolean;
   // Names of the ships this ship is fouled with
   partnerNames?: string[];
+  // The side's name for screen readers, e.g. 'British'; defaults to P1 or P2
+  sideLabel?: string;
   onKeyDown?: (e: React.KeyboardEvent, shipId: string) => void;
 }
 
@@ -98,6 +100,7 @@ export function Ship({
   showReadiness = true,
   isSelectedTarget = false,
   partnerNames = [],
+  sideLabel = ship.side,
   onKeyDown,
 }: ShipProps) {
   const isReady = isReadyProp && showReadiness;
@@ -153,7 +156,7 @@ export function Ship({
       onMouseLeave={() => setIsHovered(false)}
       tabIndex={0}
       role="button"
-      aria-label={`${ship.name}, ${ship.side}, Hull ${ship.hull}${partnerNames.length > 0 ? `, fouled with ${partnerNames.join(', ')}` : ''}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}`}
+      aria-label={`${ship.name}, ${sideLabel}, Hull ${ship.hull}${partnerNames.length > 0 ? `, fouled with ${partnerNames.join(', ')}` : ''}${showReadiness ? `, ${isReady ? 'Ready' : 'Not ready'}` : ''}`}
       aria-pressed={isSelected}
       style={{
         cursor: 'pointer',

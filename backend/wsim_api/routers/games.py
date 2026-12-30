@@ -26,6 +26,7 @@ from wsim_core.engine.movement_parser import (
     is_no_movement,
     parse_movement,
 )
+from wsim_core.engine.nations import side_label, side_subject
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
 from wsim_core.engine.rng import create_rng
 from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
@@ -202,6 +203,11 @@ def _is_no_movement(movement_string: str) -> bool:
         return False
 
 
+def _orders_missing(game: Game, side: str) -> str:
+    """The refusal for a side that has not submitted orders."""
+    return f"{side_label(side, game.nationalities)} orders have not been submitted"
+
+
 def _side_all_struck(game: Game, side: str) -> bool:
     """Return True if every ship of the side has struck."""
     return all(ship.struck for ship in game.get_ships_by_side(side))
@@ -288,7 +294,7 @@ async def submit_orders(
     if _side_all_struck(game, request.side):
         raise HTTPException(
             status_code=400,
-            detail=f"All of {request.side}'s ships have struck",
+            detail=f"All of the {side_label(request.side, game.nationalities)} ships have struck",
         )
 
     # Validate that all orders are for ships belonging to this player
@@ -300,7 +306,10 @@ async def submit_orders(
         invalid_ships = order_ship_ids - player_ships
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid ship IDs for {request.side}: {invalid_ships}",
+            detail=(
+                f"Invalid ship IDs for {side_label(request.side, game.nationalities)}: "
+                f"{invalid_ships}"
+            ),
         )
 
     # Validate that every ship that has not struck has orders
@@ -413,7 +422,7 @@ async def mark_ready(game_id: str, turn: int, request: MarkReadyRequest) -> Mark
     if player_orders is None or not player_orders.submitted:
         raise HTTPException(
             status_code=400,
-            detail=f"Player {request.side} has not submitted orders",
+            detail=_orders_missing(game, request.side),
         )
 
     # Mark the player's orders as ready
@@ -512,10 +521,10 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
 
     # Validate that both players have submitted orders
     if game.p1_orders is None or not game.p1_orders.submitted:
-        raise HTTPException(status_code=400, detail="Player P1 has not submitted orders")
+        raise HTTPException(status_code=400, detail=_orders_missing(game, "P1"))
 
     if game.p2_orders is None or not game.p2_orders.submitted:
-        raise HTTPException(status_code=400, detail="Player P2 has not submitted orders")
+        raise HTTPException(status_code=400, detail=_orders_missing(game, "P2"))
 
     # Collect all movement events
     all_events: list[EventLogEntry] = []
@@ -746,7 +755,8 @@ async def fire_broadside(
 
     side = firing_ship.side.value
     if game.combat_done[side]:
-        raise HTTPException(status_code=400, detail=f"{side} is done firing")
+        subject = side_subject(side, game.nationalities, "are", "is")
+        raise HTTPException(status_code=400, detail=f"{subject} done firing")
 
     # Parse broadside and aim
     broadside = Broadside.L if request.broadside == "L" else Broadside.R

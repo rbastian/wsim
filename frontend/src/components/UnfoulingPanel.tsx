@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { EventLogEntry, Game, Ship, Side } from "../types/game";
 import { fouledPartners } from "../types/fouling";
 import { SHIP_ACTION_PANEL_WIDTH } from "./ShipActionPanel";
+import { sideLabel, sideSubject } from "../utils/nations";
 
 interface UnfoulingPanelProps {
   game: Game;
@@ -46,7 +47,7 @@ function lastAttempt(game: Game, shipId: string, partnerId: string): EventLogEnt
 // Why the ship cannot attempt to unfoul from the partner, or null when it can
 function attemptBlockedReason(game: Game, ship: Ship, partner: Ship): string | null {
   if (ship.struck) return `${ship.name} has struck`;
-  if (game.unfouling_done[ship.side]) return `${ship.side} is done unfouling`;
+  if (game.unfouling_done[ship.side]) return `${sideSubject(game, ship.side, "are", "is")} done unfouling`;
   const attempted = game.unfouling_attempts.some(
     (a) => a.ship_id === ship.id && a.partner_ship_id === partner.id
   );
@@ -197,6 +198,7 @@ export function UnfoulingPanel({ game, onGameUpdate, onActionError }: UnfoulingP
       <div style={{ display: "flex", gap: "8px", marginTop: "16px" }}>
         {SIDES.map((side) => {
           const done = game.unfouling_done[side];
+          const label = sideLabel(game, side);
           return (
             <button
               key={side}
@@ -205,7 +207,7 @@ export function UnfoulingPanel({ game, onGameUpdate, onActionError }: UnfoulingP
               disabled={done || busy}
               style={{ ...buttonStyle(!done && !busy), flex: 1 }}
             >
-              {done ? `${side} done` : `${side}: Done unfouling`}
+              {done ? `${label} done` : `${label}: Done unfouling`}
             </button>
           );
         })}

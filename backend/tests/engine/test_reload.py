@@ -286,9 +286,9 @@ class TestCreateReloadEvent:
             right_final_state=LoadState.ROUNDSHOT,
         )
 
-        event = create_reload_event(result, turn_number=2, ship_name="FS Vengeur")
+        event = create_reload_event(result, turn_number=2, ship_name="Vengeur")
 
-        assert "FS Vengeur" in event.summary
+        assert "Vengeur" in event.summary
         assert "L" in event.summary
         assert "R" not in event.summary or "L, R" not in event.summary
 

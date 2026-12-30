@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { HexCoordinate, HexLayout } from '../types/hex';
-import type { Ship as ShipData } from '../types/game';
+import type { Ship as ShipData, Side } from '../types/game';
 import {
   hexToPixel,
   getHexCorners,
@@ -27,6 +27,8 @@ interface HexGridProps {
   showReadiness?: boolean;
   // Names of each fouled ship's partners, by ship ID
   fouledPartners?: Record<string, string[]>;
+  // Each side's name for screen readers, e.g. 'British'
+  sideLabels?: Partial<Record<Side, string>>;
   // Scroll mode: draw the map at this many CSS px wide and high instead of fitting it to its container
   pixelSize?: { width: number; height: number } | null;
 }
@@ -53,6 +55,7 @@ export function HexGrid({
   readyShips = new Set(),
   showReadiness = true,
   fouledPartners = {},
+  sideLabels = {},
   pixelSize = null,
 }: HexGridProps) {
   const layout = useMemo<HexLayout>(() => mapLayout(hexSize), [hexSize]);
@@ -250,6 +253,7 @@ export function HexGrid({
             showReadiness={showReadiness}
             isSelectedTarget={isSelectedTarget}
             partnerNames={fouledPartners[ship.id]}
+            sideLabel={sideLabels[ship.side]}
           />
         );
       })}

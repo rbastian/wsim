@@ -113,7 +113,7 @@ def test_forward_movement_keeps_stern_on_axis(facing: Facing, col: int, distance
 def test_drift_keeps_stern_on_axis_vengeur_case():
     """Bow and stern on columns of different parity: stern must follow the bow's axis.
 
-    FS Vengeur faced SW with bow (16,10) after the order L, then drifted.
+    Vengeur faced SW with bow (16,10) after the order L, then drifted.
     """
     ship = make_ship(HexCoord(col=16, row=10), Facing.SW, turns_without_bow_advance=2)
     assert ship.bow_hex.col % 2 != ship.stern_hex.col % 2

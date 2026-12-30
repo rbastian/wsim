@@ -845,7 +845,10 @@ class TestApplyPendingBroadsides:
         assert event.event_type == "damage_applied"
         assert event.phase == GamePhase.COMBAT
         assert event.turn_number == 4
-        assert event.summary == "FS Target takes Hull -5, Rigging -2, Crew -3 (from HMS Test)"
+        assert event.summary == (
+            "FS Target takes Hull -5, Rigging -2, Crew -3 (from HMS Test); "
+            "FS Target strikes her colours"
+        )
         metadata = event.metadata
         assert (metadata["hull_lost"], metadata["rigging_lost"]) == (5, 2)
         assert (metadata["crew_lost"], metadata["guns_lost"]) == (3, 0)

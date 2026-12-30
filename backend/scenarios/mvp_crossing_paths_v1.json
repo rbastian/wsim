@@ -6,11 +6,12 @@
   "wind": { "direction": "N" },
   "turn_limit": 12,
   "victory": { "type": "score_after_turns", "metric": "remaining_hull" },
+  "sides": { "P1": { "nationality": "british" }, "P2": { "nationality": "french" } },
   "ships": [
     {
       "id": "p1_sloop_1",
       "side": "P1",
-      "name": "P1 Sloop A",
+      "name": "HMS Lark",
       "battle_sail_speed": 3,
       "start": { "bow": [6, 6], "facing": "SE" },
       "guns": { "L": 6, "R": 6 },
@@ -24,7 +25,7 @@
     {
       "id": "p1_sloop_2",
       "side": "P1",
-      "name": "P1 Sloop B",
+      "name": "HMS Wren",
       "battle_sail_speed": 3,
       "start": { "bow": [6, 8], "facing": "SE" },
       "guns": { "L": 6, "R": 6 },
@@ -38,7 +39,7 @@
     {
       "id": "p2_sloop_1",
       "side": "P2",
-      "name": "P2 Sloop A",
+      "name": "Alouette",
       "battle_sail_speed": 3,
       "start": { "bow": [11, 7], "facing": "SW" },
       "guns": { "L": 6, "R": 6 },
@@ -52,7 +53,7 @@
     {
       "id": "p2_sloop_2",
       "side": "P2",
-      "name": "P2 Sloop B",
+      "name": "Fauvette",
       "battle_sail_speed": 3,
       "start": { "bow": [11, 9], "facing": "SW" },
       "guns": { "L": 6, "R": 6 },

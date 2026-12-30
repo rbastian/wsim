@@ -17,12 +17,12 @@ vi.mock("../api/client");
 const mockedApi = vi.mocked(api);
 
 const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
-const DRIFT_SUMMARY = "FS Vengeur drifted 1 hex";
+const DRIFT_SUMMARY = "Vengeur drifted 1 hex";
 const FIRE_SUMMARY =
-  "HMS Swift fired L broadside at FS Vengeur (aiming at hull): 4 hits, 2 crew casualties";
+  "HMS Swift fired L broadside at Vengeur (aiming at hull): 4 hits, 2 crew casualties";
 const PENDING_FIRE_SUMMARY =
-  "HMS Swift fired L broadside at FS Vengeur (aimed at hull): Hull -4, Crew -3 at end of combat";
-const DAMAGE_SUMMARY = "FS Vengeur takes Hull -4, Crew -3 (from HMS Swift)";
+  "HMS Swift fired L broadside at Vengeur (aimed at hull): Hull -4, Crew -3 at end of combat";
+const DAMAGE_SUMMARY = "Vengeur takes Hull -4, Crew -3 (from HMS Swift)";
 
 function damageEvent() {
   return makeEvent({
@@ -129,7 +129,7 @@ describe("GamePage event log", () => {
           makeEvent({
             phase: "combat",
             event_type: "broadside_fire",
-            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at hull): Hull -2, Crew -2",
+            summary: "HMS Swift fired L broadside at Vengeur (aimed at hull): Hull -2, Crew -2",
             metadata: {
               aim: "hull",
               hits: 2,
@@ -165,7 +165,7 @@ describe("GamePage event log", () => {
           makeEvent({
             phase: "combat",
             event_type: "broadside_fire",
-            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at rigging): Rigging -3",
+            summary: "HMS Swift fired L broadside at Vengeur (aimed at rigging): Rigging -3",
             metadata: {
               aim: "rigging",
               hits: 3,
@@ -197,7 +197,7 @@ describe("GamePage event log", () => {
           makeEvent({
             phase: "combat",
             event_type: "broadside_fire",
-            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at hull): no damage",
+            summary: "HMS Swift fired L broadside at Vengeur (aimed at hull): no damage",
             metadata: { aim: "hull", hull_lost: 0, rigging_lost: 0, crew_lost: 0, guns_lost: 0 },
           }),
         ],
@@ -261,7 +261,7 @@ describe("GamePage event log", () => {
           makeEvent({
             phase: "combat",
             event_type: "broadside_fire",
-            summary: "HMS Swift fired L broadside at FS Vengeur (aimed at rigging): no damage at end of combat",
+            summary: "HMS Swift fired L broadside at Vengeur (aimed at rigging): no damage at end of combat",
             metadata: { aim: "rigging", hits: 0, crew_casualties: 0, gun_damage: 0, pending: true },
           }),
         ],
@@ -334,19 +334,19 @@ describe("GamePage event log", () => {
 
     await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
     await user.click(await screen.findByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await screen.findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(await screen.findByRole("button", { name: /^Target Vengeur/ }));
     await user.click(screen.getByRole("button", { name: /^Fire port broadside/ }));
 
     const log = await findEventLog();
     expect(
       await within(log).findByText("Rolled: Hull -4, Crew -3 at end of combat")
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^FS Vengeur, P2, Hull 12/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Vengeur, P2, Hull 12/ })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
     await user.click(await screen.findByRole("button", { name: "P2: Done firing" }));
 
-    expect(await screen.findByRole("button", { name: /^FS Vengeur, P2, Hull 8/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Vengeur, P2, Hull 8/ })).toBeInTheDocument();
     expect(within(log).getByText(DAMAGE_SUMMARY)).toBeInTheDocument();
     await waitFor(() => expect(liveRegion()).toHaveTextContent(DAMAGE_SUMMARY));
   });
@@ -396,7 +396,7 @@ describe("GamePage event log", () => {
   ) {
     await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target Vengeur/ }));
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
     expect(late.resolve).not.toBeNull();
 
@@ -502,7 +502,7 @@ describe("GamePage event log", () => {
 
     await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
     await user.click(await screen.findByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await screen.findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(await screen.findByRole("button", { name: /^Target Vengeur/ }));
     await user.click(screen.getByRole("button", { name: /^Fire port broadside/ }));
 
     expect(await within(log).findByText(FIRE_SUMMARY)).toBeInTheDocument();
@@ -561,7 +561,7 @@ describe("GamePage event log", () => {
   });
 });
 
-const END_REASON = "FS Vengeur struck its colours";
+const END_REASON = "Vengeur struck its colours";
 const PHASE_BUTTON = /resolve movement|done firing|advance to turn|movement complete|continue/i;
 
 function endedGame(overrides: Partial<Game> = {}): Game {
@@ -632,7 +632,7 @@ describe("GamePage after the game ends", () => {
     mockedApi.getGame.mockResolvedValue(endedGame({ event_log: [] }));
     renderGamePage();
 
-    expect(within(await endBanner()).getByText("FS Vengeur struck")).toBeInTheDocument();
+    expect(within(await endBanner()).getByText("Vengeur struck")).toBeInTheDocument();
   });
 
   it("clears the broadside arc and targets when a winning shot ends the game", async () => {
@@ -667,7 +667,7 @@ describe("GamePage after the game ends", () => {
 
     await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target Vengeur/ }));
     await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
     // Another arc request is still in flight when the winning shot lands
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
@@ -703,13 +703,13 @@ describe("GamePage ship selection", () => {
 
     // The panel starts listening for outside clicks 100ms after it opens
     act(() => vi.advanceTimersByTime(150));
-    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    await user.click(screen.getByRole("button", { name: /^Vengeur, P2/ }));
 
     // A dismissal would clear the selection 300ms later
     act(() => vi.advanceTimersByTime(500));
     expect(shipPanel()).toHaveClass("open");
-    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^FS Vengeur, P2/ })).toHaveAttribute(
+    expect(within(shipPanel()).getByRole("heading", { name: "Vengeur" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Vengeur, P2/ })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
@@ -741,10 +741,10 @@ describe("GamePage ship selection", () => {
     expect(within(shipPanel()).getByRole("button", { name: "Submit movement orders" })).toBeEnabled();
 
     act(() => vi.advanceTimersByTime(150));
-    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    await user.click(screen.getByRole("button", { name: /^Vengeur, P2/ }));
     act(() => vi.advanceTimersByTime(500));
 
-    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(shipPanel()).getByRole("heading", { name: "Vengeur" })).toBeInTheDocument();
     expect(within(shipPanel()).getByRole("textbox", { name: /movement orders/i })).toHaveValue("");
     expect(within(shipPanel()).getByRole("button", { name: "Submit movement orders" })).toBeDisabled();
   });
@@ -758,11 +758,11 @@ describe("GamePage ship selection", () => {
     await user.keyboard("{Escape}");
     expect(shipPanel()).not.toHaveClass("open");
 
-    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    await user.click(screen.getByRole("button", { name: /^Vengeur, P2/ }));
     act(() => vi.advanceTimersByTime(500));
 
     expect(shipPanel()).toHaveClass("open");
-    expect(within(shipPanel()).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(shipPanel()).getByRole("heading", { name: "Vengeur" })).toBeInTheDocument();
   });
 
   it("ignores a late broadside arc response after switching ships", async () => {
@@ -789,14 +789,14 @@ describe("GamePage ship selection", () => {
     expect(pending.length).toBeGreaterThan(0);
 
     act(() => vi.advanceTimersByTime(150));
-    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    await user.click(screen.getByRole("button", { name: /^Vengeur, P2/ }));
     act(() => vi.advanceTimersByTime(500));
 
     // The arc request for HMS Swift answers only now
     await act(async () => pending.forEach((resolve) => resolve()));
 
     const panel = shipPanel();
-    expect(within(panel).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Vengeur" })).toBeInTheDocument();
     for (const radio of within(panel).getAllByRole("radio")) {
       expect(radio).toHaveAttribute("aria-checked", "false");
     }
@@ -819,7 +819,7 @@ describe("GamePage ship selection", () => {
 
     await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
-    expect(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ })).toBeInTheDocument();
+    expect(await within(shipPanel()).findByRole("button", { name: /^Target Vengeur/ })).toBeInTheDocument();
 
     act(() => vi.advanceTimersByTime(150));
     await user.click(screen.getByRole("button", { name: /^HMS Swift, P1/ }));
@@ -830,7 +830,7 @@ describe("GamePage ship selection", () => {
       "aria-checked",
       "true"
     );
-    expect(within(panel).getByRole("button", { name: /^Target FS Vengeur/ })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: /^Target Vengeur/ })).toBeInTheDocument();
     expect(container.querySelectorAll('polygon[stroke="#a74a4a"]').length).toBeGreaterThan(0);
   });
 
@@ -870,12 +870,12 @@ describe("GamePage ship selection", () => {
     // HMS Swift fires, and the answer is held back
     await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1/ }));
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
-    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target FS Vengeur/ }));
+    await user.click(await within(shipPanel()).findByRole("button", { name: /^Target Vengeur/ }));
     await user.click(within(shipPanel()).getByRole("button", { name: /^Fire port broadside/ }));
 
-    // FS Vengeur picks a broadside while its arc request is still pending
+    // Vengeur picks a broadside while its arc request is still pending
     act(() => vi.advanceTimersByTime(150));
-    await user.click(screen.getByRole("button", { name: /^FS Vengeur, P2/ }));
+    await user.click(screen.getByRole("button", { name: /^Vengeur, P2/ }));
     act(() => vi.advanceTimersByTime(500));
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Port broadside/ }));
 
@@ -883,7 +883,7 @@ describe("GamePage ship selection", () => {
     await act(async () => resolveVengeurArc());
 
     const panel = shipPanel();
-    expect(within(panel).getByRole("heading", { name: "FS Vengeur" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Vengeur" })).toBeInTheDocument();
     expect(within(panel).getByRole("radio", { name: /^Port broadside/ })).toHaveAttribute(
       "aria-checked",
       "true"
@@ -1093,5 +1093,75 @@ describe("GamePage map scale", () => {
 
     expect(mapContainer().style.justifyContent).toBe("flex-start");
     expect(mapContainer().style.alignItems).toBe("center");
+  });
+});
+
+describe("GamePage nations", () => {
+  const nationalities = { P1: "british", P2: "french" } as const;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows the side's flag and nation in the ship panel", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame({ nationalities }));
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, British, Hull/ }));
+
+    const panel = shipPanel();
+    expect(within(panel).getByRole("img", { name: "British ensign" })).toBeInTheDocument();
+    expect(within(panel).getByText("British")).toBeInTheDocument();
+    expect(within(panel).queryByText("P1")).toBeNull();
+    await waitFor(() => expect(liveRegion()).toHaveTextContent(/^Selected HMS Swift, British\./));
+
+    await user.click(screen.getByRole("button", { name: /^Vengeur, French, Hull/ }));
+    expect(within(panel).getByRole("img", { name: "French tricolour" })).toBeInTheDocument();
+    expect(within(panel).getByText("French")).toBeInTheDocument();
+  });
+
+  it("shows P1 and no flag for a side with no nation", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame());
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, P1, Hull/ }));
+
+    const panel = shipPanel();
+    expect(within(panel).getByText("P1")).toBeInTheDocument();
+    expect(within(panel).queryByRole("img", { name: /ensign|tricolour/ })).toBeNull();
+  });
+
+  it("names the winning nation with its flag when the game ends", async () => {
+    mockedApi.getGame.mockResolvedValue(endedGame({ nationalities }));
+    renderGamePage();
+
+    const heading = await screen.findByRole("heading", { name: "THE BRITISH WIN!" });
+    const banner = heading.parentElement as HTMLElement;
+    expect(within(banner).getByRole("img", { name: "British ensign" })).toBeInTheDocument();
+  });
+
+  it("announces the winning nation", async () => {
+    const live = makeGame({ phase: "combat", nationalities, combat_done: { P1: true, P2: false } });
+    const ended = endedGame({ nationalities, revision: 1 });
+    mockedApi.getGame.mockResolvedValue(live);
+    mockedApi.finishCombat.mockResolvedValue({ state: ended, events: [] });
+    const user = userEvent.setup();
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: "French: Done firing" }));
+
+    await waitFor(() => expect(alertRegion()).toHaveTextContent("The British win!"));
+  });
+
+  it("names each side's Done firing button by its nation", async () => {
+    const user = userEvent.setup();
+    mockedApi.getGame.mockResolvedValue(makeGame({ phase: "combat", nationalities }));
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^HMS Swift, British/ }));
+    expect(screen.getByRole("button", { name: "British: Done firing" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "French: Done firing" })).toBeInTheDocument();
   });
 });

@@ -10,6 +10,13 @@ class Side(str, Enum):
     P2 = "P2"
 
 
+class Nationality(str, Enum):
+    """The nation whose colours a side flies."""
+
+    BRITISH = "british"
+    FRENCH = "french"
+
+
 class Facing(str, Enum):
     """Ship facing direction: one of the six neighbours of a flat-top hex."""
 

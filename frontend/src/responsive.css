@@ -56,8 +56,23 @@
   }
 }
 
+/* A top-bar button names its side in full; below 1024 px a flag stands in for the name */
+.side-text-compact {
+  display: none;
+}
+
 /* Tablet: 768px - 1023px */
 @media (max-width: 1023px) {
+  .side-text-wide {
+    display: none;
+  }
+
+  .side-text-compact {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
   .ship-action-panel {
     width: 100% !important;
     max-width: 400px !important;
@@ -124,10 +139,13 @@
     padding: 16px !important;
   }
 
-  /* Top HUD adjustments */
+  /* Top HUD adjustments: too narrow for one row, so the bar grows to a second row
+     rather than letting its controls spill onto the map */
   .top-hud {
-    height: 60px !important;
-    padding: 0 12px !important;
+    height: auto !important;
+    min-height: 60px;
+    padding: 8px 12px !important;
+    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -159,8 +177,9 @@
   }
 
   .phase-action-button {
-    padding: 8px 16px !important;
+    padding: 8px 10px !important;
     font-size: 12px !important;
+    letter-spacing: 0 !important;
   }
 
   /* Simplify damage tracks on mobile */
@@ -265,7 +284,7 @@
   }
 
   .top-hud {
-    height: 50px !important;
+    min-height: 50px;
   }
 
   .wind-rose-container {

@@ -71,3 +71,22 @@ describe("PhaseActionButton in the combat phase", () => {
     );
   });
 });
+
+describe("PhaseActionButton with nations", () => {
+  it("names each side by its nation, with a flag for narrow screens", () => {
+    const combat = makeGame({
+      phase: "combat",
+      nationalities: { P1: "british", P2: "french" },
+      combat_done: { P1: true, P2: false },
+    });
+    render(<PhaseActionButton game={combat} onGameUpdate={() => {}} />);
+
+    const british = screen.getByRole("button", { name: "British done" });
+    expect(british).toBeDisabled();
+    expect(british.querySelector(".side-text-wide")).toHaveTextContent("British done");
+    const french = screen.getByRole("button", { name: "French: Done firing" });
+    const compact = french.querySelector(".side-text-compact") as HTMLElement;
+    expect(compact).toHaveTextContent("Done firing");
+    expect(compact.querySelector("svg[aria-label='French tricolour']")).not.toBeNull();
+  });
+});

@@ -3,6 +3,8 @@
 import { useState, type MouseEvent } from "react";
 import { api } from "../api/client";
 import type { Game, Side } from "../types/game";
+import { sideLabel, sideNationality } from "../utils/nations";
+import { Flag } from "./Flag";
 
 interface PhaseActionButtonProps {
   game: Game;
@@ -183,15 +185,30 @@ export function PhaseActionButton({ game, onGameUpdate, onActionError }: PhaseAc
         <div style={{ display: 'flex', gap: '8px' }}>
           {(["P1", "P2"] as const).map((side) => {
             const done = game.combat_done[side];
+            const label = sideLabel(game, side);
+            const nationality = sideNationality(game, side);
+            const text = done ? `${label} done` : `${label}: Done firing`;
             return (
               <button
                 key={side}
                 type="button"
                 className="phase-action-button"
                 onClick={() => handleFinishCombat(side)}
+                aria-label={text}
                 {...buttonProps(!done && !loading)}
               >
-                {done ? `${side} done` : `${side}: Done firing`}
+                {nationality ? (
+                  // Below 1024 px the flag stands in for the nation's name, to keep the top bar's height
+                  <>
+                    <span className="side-text-wide">{text}</span>
+                    <span className="side-text-compact">
+                      <Flag nationality={nationality} height={14} />
+                      {done ? "Done" : "Done firing"}
+                    </span>
+                  </>
+                ) : (
+                  text
+                )}
               </button>
             );
           })}

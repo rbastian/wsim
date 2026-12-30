@@ -1,8 +1,8 @@
 """Scenario definition models for loading scenarios from JSON."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from .common import Facing, LoadState, Side, WindDirection
+from .common import Facing, LoadState, Nationality, Side, WindDirection
 
 
 class MapConfig(BaseModel):
@@ -23,6 +23,12 @@ class VictoryConfig(BaseModel):
 
     type: str = Field(description="Victory condition type")
     metric: str | None = Field(default=None, description="Optional metric for scoring")
+
+
+class SideConfig(BaseModel):
+    """One side's configuration."""
+
+    nationality: Nationality = Field(description="Nation whose colours the side flies")
 
 
 class ShipStartPosition(BaseModel):
@@ -85,7 +91,18 @@ class Scenario(BaseModel):
     wind: WindConfig = Field(description="Wind configuration")
     turn_limit: int | None = Field(default=None, description="Maximum turns (None = unlimited)")
     victory: VictoryConfig = Field(description="Victory conditions")
+    sides: dict[Side, SideConfig] = Field(
+        default_factory=dict, description="Each side's configuration (missing = no nationality)"
+    )
     ships: list[ScenarioShip] = Field(description="Ship definitions")
+
+    @model_validator(mode="after")
+    def validate_sides_differ(self) -> "Scenario":
+        """Reject a scenario that gives P1 and P2 the same nationality."""
+        p1, p2 = self.sides.get(Side.P1), self.sides.get(Side.P2)
+        if p1 and p2 and p1.nationality == p2.nationality:
+            raise ValueError(f"P1 and P2 have the same nationality: {p1.nationality.value}")
+        return self
 
     def validate_ship_ids_unique(self) -> None:
         """Validate that all ship IDs are unique.

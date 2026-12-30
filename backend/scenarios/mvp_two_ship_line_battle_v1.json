@@ -6,6 +6,7 @@
   "wind": { "direction": "N" },
   "turn_limit": 18,
   "victory": { "type": "first_side_struck_two_ships" },
+  "sides": { "P1": { "nationality": "british" }, "P2": { "nationality": "french" } },
   "ships": [
     {
       "id": "p1_frigate_1",
@@ -38,7 +39,7 @@
     {
       "id": "p2_frigate_1",
       "side": "P2",
-      "name": "FS Tempete",
+      "name": "Tempete",
       "battle_sail_speed": 4,
       "start": { "bow": [21, 7], "facing": "SW" },
       "guns": { "L": 10, "R": 10 },
@@ -52,7 +53,7 @@
     {
       "id": "p2_brig_1",
       "side": "P2",
-      "name": "FS Mouche",
+      "name": "Mouche",
       "battle_sail_speed": 3,
       "start": { "bow": [21, 11], "facing": "SW" },
       "guns": { "L": 7, "R": 7 },

@@ -57,7 +57,7 @@ def test_event_log_entry_with_dice() -> None:
         turn_number=2,
         phase=GamePhase.COMBAT,
         event_type="firing",
-        summary="HMS Test fired at FS Vengeur",
+        summary="HMS Test fired at Vengeur",
         dice_roll=roll,
         modifiers={"range": -1, "crew": 0},
     )
@@ -72,7 +72,7 @@ def test_event_log_entry_with_state_diff() -> None:
         turn_number=2,
         phase=GamePhase.COMBAT,
         event_type="damage",
-        summary="FS Vengeur took 2 hull damage",
+        summary="Vengeur took 2 hull damage",
         state_diff={"ship_id": "p2_ship_1", "hull_before": 12, "hull_after": 10},
     )
 
@@ -87,7 +87,7 @@ def test_event_log_entry_with_metadata() -> None:
         turn_number=1,
         phase=GamePhase.MOVEMENT,
         event_type="collision",
-        summary="HMS Test collided with FS Vengeur",
+        summary="HMS Test collided with Vengeur",
         metadata={"ship_1": "p1_ship_1", "ship_2": "p2_ship_1", "hex": "5,10"},
     )
 
