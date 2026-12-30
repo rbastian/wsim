@@ -812,11 +812,7 @@ class TestGetBroadsideArc:
     def test_arc_omits_an_escaped_ship(self) -> None:
         game_id = frigates_in_combat()
         place_ship(game_id, "p2_frigate_1", (8, 10), Facing.N)
-        store = get_game_store()
-        game = store.get_game(game_id)
-        assert game is not None
-        game.ships["p2_frigate_1"].escaped = True
-        store.update_game(game)
+        set_escaped(game_id, "p2_frigate_1")
 
         data = client.get(f"/games/{game_id}/ships/p1_frigate_1/broadside/L/arc").json()
 
@@ -1517,6 +1513,16 @@ def set_struck(game_id: str, *ship_ids: str) -> None:
     assert game is not None
     for ship_id in ship_ids:
         game.ships[ship_id].struck = True
+    store.update_game(game)
+
+
+def set_escaped(game_id: str, *ship_ids: str) -> None:
+    """Mark ships as escaped in the stored game."""
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    for ship_id in ship_ids:
+        game.ships[ship_id].escaped = True
     store.update_game(game)
 
 

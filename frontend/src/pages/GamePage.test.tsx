@@ -12,6 +12,7 @@ import {
 import type { Game, GamePhase } from "../types/game";
 import { MIN_SCREEN_HEX_PX, hexToPixel, mapLayout } from "../types/hex";
 import { POLL_INTERVAL_MS } from "../hooks/useGamePolling";
+import { advance } from "../test/pollingHarness";
 
 vi.mock("../api/client");
 
@@ -1114,9 +1115,7 @@ describe("GamePage when the selected ship sails off the map", () => {
 
     // The other player resolved movement; the next poll brings the escape
     mockedApi.getGame.mockResolvedValue(after);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-    });
+    await advance(POLL_INTERVAL_MS);
 
     // With no ship selected the panel is not rendered at all
     await waitFor(() => expect(shipPanel()).toBeNull());

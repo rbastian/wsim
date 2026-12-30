@@ -241,10 +241,9 @@ def test_draw_when_one_side_struck_and_the_other_escaped():
 def test_draw_when_both_sides_struck_with_no_escape_before_the_turn_limit(victory_condition):
     # Turn 3 of 20: nobody is left in the battle, so the game ends as a draw.
     game = make_game(victory_condition)
-    game.ships["p1"].struck = True
-    game.ships["p1"].hull = 0
-    game.ships["p2"].struck = True
-    game.ships["p2"].hull = 0
+    for ship_id in ("p1", "p2"):
+        game.ships[ship_id].struck = True
+        game.ships[ship_id].hull = 0
 
     result = check_victory_condition(game)
 
