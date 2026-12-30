@@ -21,7 +21,32 @@ const DRIFT_SUMMARY = "Vengeur drifted 1 hex";
 const FIRE_SUMMARY =
   "HMS Swift fired L broadside at Vengeur (aiming at hull): 4 hits, 2 crew casualties";
 const PENDING_FIRE_SUMMARY =
-  "HMS Swift fired L broadside at Vengeur (aimed at hull): Hull -4, Crew -3 at end of combat";
+  "HMS Swift fired L broadside at Vengeur: 10 guns at range 2, Table 4 (base 2, Crack +1, " +
+  "Initial broadside +1), rolled 4: Hull -2, Crew -1, Guns -2";
+
+// The metadata of a pending broadside_fire event that rolled the given hits
+function pendingFire(hull: number, rigging: number, crew: number, guns: number, aim = "hull") {
+  return {
+    aim,
+    pending: true,
+    guns_firing: 10,
+    range: 2,
+    rake: false,
+    initial: true,
+    base_table: 2,
+    shifts: [
+      { label: "Crack", value: 1 },
+      { label: "Initial broadside", value: 1 },
+    ],
+    final_table: 4,
+    die_roll: 4,
+    hull_hits: hull,
+    rigging_hits: rigging,
+    crew_hits: crew,
+    gun_hits: guns,
+    gun_broadside: "R",
+  };
+}
 const DAMAGE_SUMMARY = "Vengeur takes Hull -4, Crew -3 (from HMS Swift)";
 
 function damageEvent() {
@@ -236,7 +261,7 @@ describe("GamePage event log", () => {
             phase: "combat",
             event_type: "broadside_fire",
             summary: PENDING_FIRE_SUMMARY,
-            metadata: { aim: "hull", hits: 2, crew_casualties: 2, gun_damage: 0, pending: true },
+            metadata: pendingFire(2, 1, 1, 2),
           }),
         ],
       })
@@ -247,10 +272,33 @@ describe("GamePage event log", () => {
     const fireEntry = within(log).getAllByRole("listitem")[0];
     expect(within(fireEntry).getByText("Aimed at hull")).toBeInTheDocument();
     expect(
-      within(fireEntry).getByText("Rolled: Hull -2, Crew -2 at end of combat")
+      within(fireEntry).getByText("Rolled: Hull -2, Rigging -1, Crew -1, Guns -2 at end of combat")
     ).toBeInTheDocument();
     expect(within(fireEntry).queryByText(/Hits:/)).toBeNull();
     expect(within(fireEntry).queryByText(/Crew casualties:/)).toBeNull();
+  });
+
+  it("shows the rolled losses of a pending broadside fired before the Hit Tables", async () => {
+    mockedApi.getGame.mockResolvedValue(
+      makeGame({
+        phase: "combat",
+        event_log: [
+          makeEvent({
+            phase: "combat",
+            event_type: "broadside_fire",
+            summary: "HMS Swift fired L broadside at Vengeur (aimed at rigging): Rigging -3, Crew -1",
+            metadata: { aim: "rigging", hits: 3, crew_casualties: 1, gun_damage: 0, pending: true },
+          }),
+        ],
+      })
+    );
+    renderGamePage();
+
+    const log = await findEventLog();
+    const fireEntry = within(log).getAllByRole("listitem")[0];
+    expect(
+      within(fireEntry).getByText("Rolled: Rigging -3, Crew -1 at end of combat")
+    ).toBeInTheDocument();
   });
 
   it("says a pending broadside rolled no damage", async () => {
@@ -261,8 +309,10 @@ describe("GamePage event log", () => {
           makeEvent({
             phase: "combat",
             event_type: "broadside_fire",
-            summary: "HMS Swift fired L broadside at Vengeur (aimed at rigging): no damage at end of combat",
-            metadata: { aim: "rigging", hits: 0, crew_casualties: 0, gun_damage: 0, pending: true },
+            summary:
+              "HMS Swift fired L broadside at Vengeur: 10 guns at range 2, Table 4 (base 2, " +
+              "Crack +1, Initial broadside +1), rolled 1: no effect",
+            metadata: pendingFire(0, 0, 0, 0, "rigging"),
           }),
         ],
       })
@@ -302,7 +352,7 @@ describe("GamePage event log", () => {
           phase: "combat",
           event_type: "broadside_fire",
           summary: PENDING_FIRE_SUMMARY,
-          metadata: { aim: "hull", hits: 4, crew_casualties: 3, gun_damage: 0, pending: true },
+          metadata: pendingFire(4, 0, 3, 0),
         }),
       ],
     };

@@ -48,6 +48,8 @@ export interface Ship {
   crew_max: number;
   marines_max: number;
   crew_quality: CrewQuality;
+  fired_L: boolean;
+  fired_R: boolean;
   load_L: LoadState;
   load_R: LoadState;
   fouled: boolean;
@@ -93,16 +95,29 @@ export interface UnfoulingAttempt {
 }
 
 // A broadside fired this combat phase; its rolled damage lands when combat ends
+export interface HitTableShift {
+  label: string;
+  value: number;
+}
+
 export interface PendingBroadside {
   firing_ship_id: string;
   broadside: Broadside;
   target_ship_id: string;
   aim: AimPoint;
-  hits: number;
-  crew_casualties: number;
-  gun_damage: number;
+  guns_firing: number;
   range: number;
-  range_bracket: string;
+  rake: boolean;
+  initial: boolean;
+  base_table: number;
+  shifts: HitTableShift[];
+  final_table: number | null; // null: an automatic miss
+  die_roll: number | null;
+  hull_hits: number;
+  rigging_hits: number;
+  crew_hits: number;
+  gun_hits: number;
+  gun_broadside: Broadside;
 }
 
 export interface Game {
