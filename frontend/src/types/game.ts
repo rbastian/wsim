@@ -299,6 +299,8 @@ export interface BroadsideArcResponse {
   arc_hexes: [number, number][];
   ships_in_arc: string[];
   valid_targets: string[];
+  // The valid targets that this broadside would rake
+  raking_targets: string[];
   closest_distance: number | null;
 }
 

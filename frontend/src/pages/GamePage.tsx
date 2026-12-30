@@ -551,6 +551,7 @@ export function GamePage() {
             arcShip={arcData ? selectedShip : null}
             shipsInArc={arcData?.ships_in_arc}
             validTargets={arcData?.valid_targets}
+            rakeTargets={arcData?.raking_targets}
             selectedTargetId={selectedTargetId}
             pathPreviewHexes={pathPreviewHexes}
             readyShips={new Set(Array.from(shipReadyState.keys()).filter(id => shipReadyState.get(id)))}

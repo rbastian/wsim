@@ -17,6 +17,7 @@ from wsim_core.engine.combat import (
     can_reach,
     fire_refusal,
     get_legal_targets,
+    is_rake,
     reach_refusal,
     resolve_broadside_fire,
 )
@@ -997,6 +998,9 @@ class BroadsideArcResponse(BaseModel):
     valid_targets: list[str] = Field(
         description="IDs of ships that can be legally targeted (closest enemies)"
     )
+    raking_targets: list[str] = Field(
+        description="IDs of valid targets that this broadside would rake"
+    )
     closest_distance: int | None = Field(
         description="Distance to closest enemy, if any (for UI display)"
     )
@@ -1075,9 +1079,11 @@ async def get_broadside_arc_info(
         map_height=game.map_height,
     )
     # Drop targets that no gun of the broadside can reach (carronades beyond range 2)
-    valid_target_ids = [
-        target.id for target in valid_targets_ships if can_reach(ship, target, broadside_enum)
+    reachable_targets = [
+        target for target in valid_targets_ships if can_reach(ship, target, broadside_enum)
     ]
+    valid_target_ids = [target.id for target in reachable_targets]
+    raking_target_ids = [target.id for target in reachable_targets if is_rake(ship, target)]
 
     # Calculate closest distance for display
     closest_distance = None
@@ -1095,6 +1101,7 @@ async def get_broadside_arc_info(
         arc_hexes=arc_hexes_list,
         ships_in_arc=ships_in_arc_ids,
         valid_targets=valid_target_ids,
+        raking_targets=raking_target_ids,
         closest_distance=closest_distance,
     )
 

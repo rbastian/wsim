@@ -253,6 +253,7 @@ describe("GamePage polling", () => {
         arc_hexes: [],
         ships_in_arc: ["p2_frigate"],
         valid_targets: ["p2_frigate"],
+        raking_targets: [],
         closest_distance: 2,
       });
       mockedApi.fireBroadside.mockRejectedValue(new Error("Network error: offline"));

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { api } from "../api/client";
 import { makeGame, makeShip } from "../test/gamePageHarness";
@@ -35,11 +35,12 @@ function combatGame(enemies: Ship[], overrides: Partial<Game> = {}): Game {
   return makeGame({ phase: "combat", ships, ...overrides });
 }
 
-function arc(inArc: Ship[], valid: Ship[]): BroadsideArcResponse {
+function arc(inArc: Ship[], valid: Ship[], raking: Ship[] = []): BroadsideArcResponse {
   return {
     arc_hexes: [],
     ships_in_arc: inArc.map((s) => s.id),
     valid_targets: valid.map((s) => s.id),
+    raking_targets: raking.map((s) => s.id),
     closest_distance: null,
   };
 }
@@ -155,6 +156,40 @@ describe("CombatControls fire preview", () => {
     expect(
       await screen.findByText("Range 3, 10 guns, Table 3 (base 2, Crack +1), raking")
     ).toBeInTheDocument();
+    expect(screen.getByText("RAKE")).toBeInTheDocument();
+  });
+
+  it("says a raking initial broadside does not use the rake bonus", async () => {
+    mockedApi.getCombatPreview.mockResolvedValue(
+      preview({
+        range: 2,
+        rake: true,
+        initial: true,
+        base_table: 2,
+        shifts: [{ label: "Initial broadside", value: 1 }],
+        final_table: 3,
+      })
+    );
+    renderControls([vengeur], arc([vengeur], [vengeur], [vengeur]));
+
+    await selectTarget("Vengeur");
+
+    expect(
+      await screen.findByText(
+        "Range 2, 10 guns, Table 3 (base 2, Initial broadside +1), initial broadside " +
+          "(rake bonus not used: initial broadside)"
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("RAKE")).not.toBeInTheDocument();
+  });
+
+  it("shows no RAKE tag for a plain broadside", async () => {
+    renderControls([vengeur], arc([vengeur], [vengeur]));
+
+    await selectTarget("Vengeur");
+
+    await screen.findByText("Range 3, 10 guns, Table 2 (base 1, Crack +1)");
+    expect(screen.queryByText("RAKE")).not.toBeInTheDocument();
   });
 
   it("says when it is the initial broadside", async () => {
@@ -190,6 +225,45 @@ describe("CombatControls fire preview", () => {
     await selectTarget("Hercule");
 
     expect(await screen.findByText("Range 9, 10 guns, Table -1: automatic miss")).toBeInTheDocument();
+  });
+
+  it("keeps the raking context on a raking automatic miss", async () => {
+    mockedApi.getCombatPreview.mockResolvedValue(
+      preview({ range: 4, guns_firing: 2, rake: true, base_table: -3, final_table: null })
+    );
+    renderControls([vengeur], arc([vengeur], [vengeur], [vengeur]));
+
+    await selectTarget("Vengeur");
+
+    expect(
+      await screen.findByText("Range 4, 2 guns, Table -2: automatic miss, raking")
+    ).toBeInTheDocument();
+    expect(screen.getByText("RAKE")).toBeInTheDocument();
+  });
+
+  it("keeps the rake bonus note on a raking initial automatic miss", async () => {
+    mockedApi.getCombatPreview.mockResolvedValue(
+      preview({
+        range: 4,
+        guns_firing: 2,
+        rake: true,
+        initial: true,
+        base_table: -2,
+        shifts: [{ label: "Initial broadside", value: 1 }],
+        final_table: null,
+      })
+    );
+    renderControls([vengeur], arc([vengeur], [vengeur], [vengeur]));
+
+    await selectTarget("Vengeur");
+
+    expect(
+      await screen.findByText(
+        "Range 4, 2 guns, Table -1: automatic miss, initial broadside " +
+          "(rake bonus not used: initial broadside)"
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText("RAKE")).not.toBeInTheDocument();
   });
 
   it("shows nothing when the preview fails", async () => {
@@ -298,6 +372,19 @@ describe("CombatControls target list", () => {
     expect(screen.getByRole("button", { name: /^Target Hercule,/ })).toHaveAccessibleName(
       /not valid - not closest target$/
     );
+  });
+
+  it("marks a target this broadside would rake", async () => {
+    renderControls([vengeur, brave], arc([vengeur, brave], [vengeur, brave], [vengeur]));
+
+    await userEvent.setup().click(screen.getByRole("radio", { name: /Port broadside/ }));
+
+    const raked = screen.getByRole("button", { name: /^Target Vengeur,/ });
+    expect(raked).toHaveAccessibleName(/, valid target, rake$/);
+    expect(within(raked).getByText("Rake")).toBeInTheDocument();
+    const plain = screen.getByRole("button", { name: /^Target Brave,/ });
+    expect(plain).toHaveAccessibleName(/, valid target$/);
+    expect(within(plain).queryByText("Rake")).not.toBeInTheDocument();
   });
 
   it("shows the range band legend with the arc", async () => {

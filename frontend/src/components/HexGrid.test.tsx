@@ -88,3 +88,39 @@ describe("RangeBandLegend", () => {
     ]);
   });
 });
+
+describe("HexGrid rake marker", () => {
+  const raked = makeShip({
+    id: "p2_raked",
+    name: "Vengeur",
+    side: "P2",
+    bow_hex: { col: 3, row: 5 },
+    stern_hex: { col: 3, row: 6 },
+  });
+  const plain = makeShip({
+    id: "p2_plain",
+    name: "Brave",
+    side: "P2",
+    bow_hex: { col: 6, row: 5 },
+    stern_hex: { col: 6, row: 6 },
+  });
+
+  it("marks only the ships in rakeTargets", () => {
+    render(
+      <HexGrid
+        width={12}
+        height={12}
+        ships={[firer, raked, plain]}
+        validTargets={[raked.id, plain.id]}
+        rakeTargets={[raked.id]}
+      />
+    );
+
+    const rakedShip = screen.getByRole("button", { name: /^Vengeur,/ });
+    expect(rakedShip).toHaveAccessibleName(/, can be raked$/);
+    expect(within(rakedShip).getByText("Rake")).toBeInTheDocument();
+    const plainShip = screen.getByRole("button", { name: /^Brave,/ });
+    expect(plainShip).not.toHaveAccessibleName(/can be raked/);
+    expect(within(plainShip).queryByText("Rake")).not.toBeInTheDocument();
+  });
+});
