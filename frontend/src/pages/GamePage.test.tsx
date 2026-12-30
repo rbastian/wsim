@@ -16,6 +16,11 @@ vi.mock("../api/client");
 
 const mockedApi = vi.mocked(api);
 
+// The fire preview stays pending in these tests, so the combat controls show none
+beforeEach(() => {
+  mockedApi.getCombatPreview.mockReturnValue(new Promise(() => {}));
+});
+
 const MOVE_SUMMARY = "HMS Swift moved 2 hexes";
 const DRIFT_SUMMARY = "Vengeur drifted 1 hex";
 const FIRE_SUMMARY =
