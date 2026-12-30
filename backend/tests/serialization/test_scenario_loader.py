@@ -784,6 +784,15 @@ def test_frigate_duel_crew_quality_follows_nation():
     assert game.ships["p2_frigate_1"].crew_quality == CrewQuality.AVERAGE
 
 
+def test_new_game_ships_have_not_fired_either_broadside():
+    """Each broadside of a new game is still due its Initial Broadside."""
+    scenario = load_scenario_from_file(SCENARIOS_DIR / "mvp_frigate_duel_v1.json")
+
+    game = initialize_game_from_scenario(scenario, "test_game")
+
+    assert all(not ship.fired_L and not ship.fired_R for ship in game.ships.values())
+
+
 def test_scenario_crew_quality_override_wins_over_nation_default():
     data = _frigate_duel_data()
     data["ships"][0]["crew_quality"] = "poor"

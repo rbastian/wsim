@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from wsim_core.models.common import (
+    Broadside,
     CrewQuality,
     Facing,
     GamePhase,
@@ -438,3 +439,40 @@ def test_load_game_without_simultaneous_fire_fields_uses_defaults(temp_save_dir,
 
     assert loaded_game.pending_broadsides == []
     assert loaded_game.combat_done == {"P1": False, "P2": False}
+
+
+def test_load_game_saved_mid_combat_in_the_old_hit_format(temp_save_dir, sample_game):
+    """A pending broadside saved before the Hit Tables (hits by aim) loads as hit counts."""
+    persistence = GamePersistence(temp_save_dir)
+    file_path = persistence.save_game(sample_game)
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+    ship_ids = list(data["ships"])
+    data["phase"] = "combat"
+    data["pending_broadsides"] = [
+        {
+            "firing_ship_id": ship_ids[0],
+            "broadside": "L",
+            "target_ship_id": ship_ids[1],
+            "aim": aim,
+            "hits": 3,
+            "crew_casualties": 2,
+            "gun_damage": 1,
+            "range": 2,
+            "range_bracket": "short",
+        }
+        for aim in ("hull", "rigging")
+    ]
+    for ship in data["ships"].values():
+        del ship["fired_L"]
+        del ship["fired_R"]
+    file_path.write_text(json.dumps(data), encoding="utf-8")
+
+    loaded_game = persistence.load_game(sample_game.id)
+
+    hull_shot, rigging_shot = loaded_game.pending_broadsides
+    assert (hull_shot.hull_hits, hull_shot.rigging_hits) == (3, 0)
+    assert (rigging_shot.hull_hits, rigging_shot.rigging_hits) == (0, 3)
+    assert (hull_shot.crew_hits, hull_shot.gun_hits, hull_shot.range) == (2, 1, 2)
+    assert hull_shot.gun_broadside == Broadside.L
+    assert hull_shot.final_table is None
+    assert all(ship.fired_L and ship.fired_R for ship in loaded_game.ships.values())

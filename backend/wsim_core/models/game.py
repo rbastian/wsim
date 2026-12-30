@@ -1,6 +1,6 @@
 """Game state model."""
 
-from typing import Self
+from typing import Any, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -18,18 +18,66 @@ class UnfoulingAttempt(BaseModel):
     cut_rigging: bool = Field(description="Whether the ship cut a rigging box for +1")
 
 
-class PendingBroadside(BaseModel):
+class HitTableShift(BaseModel):
+    """A shift applied to the Hit Table number, such as Crack +1."""
+
+    label: str = Field(description="What gave the shift, e.g. 'Crack' or 'Initial broadside'")
+    value: int = Field(description="Shift to the Hit Table number")
+
+
+class HitResult(BaseModel):
+    """What one broadside rolled: the Hit Table used and the hits it gave."""
+
+    guns_firing: int = Field(ge=0, description="Guns firing (long guns, plus carronades at 1-2)")
+    range: int = Field(ge=0, description="Range in hexes, ship to ship")
+    rake: bool = Field(description="Whether the broadside rakes the target")
+    initial: bool = Field(description="Whether this is the broadside's first firing")
+    base_table: int = Field(description="Hit Table number from the Hit Determination Table")
+    shifts: list[HitTableShift] = Field(default_factory=list, description="Non-zero shifts")
+    final_table: int | None = Field(description="Hit Table rolled on (0-8); None is a miss")
+    die_roll: int | None = Field(description="Die rolled on the Hit Table; None on a miss")
+    hull_hits: int = Field(ge=0, description="Hull hits")
+    rigging_hits: int = Field(ge=0, description="Rigging hits")
+    crew_hits: int = Field(ge=0, description="Crew hits")
+    gun_hits: int = Field(ge=0, description="Gun hits")
+    gun_broadside: Broadside = Field(description="Target broadside that loses the gun hits")
+
+
+# Fields a broadside saved before the Hit Tables lacks, with the values it loads with
+_OLD_FORMAT_DEFAULTS = {
+    "guns_firing": 0,
+    "rake": False,
+    "initial": False,
+    "base_table": 0,
+    "final_table": None,
+    "die_roll": None,
+    "gun_broadside": Broadside.L.value,
+}
+
+
+class PendingBroadside(HitResult):
     """A broadside fired this combat phase whose rolled damage lands when combat ends."""
 
     firing_ship_id: str = Field(description="Ship that fired")
     broadside: Broadside = Field(description="Broadside that fired (L or R)")
     target_ship_id: str = Field(description="Ship fired at")
     aim: AimPoint = Field(description="Aim point (hull or rigging)")
-    hits: int = Field(ge=0, description="Rolled hits on the hull or rigging")
-    crew_casualties: int = Field(ge=0, description="Rolled crew casualties")
-    gun_damage: int = Field(ge=0, description="Rolled gun damage")
-    range: int = Field(ge=0, description="Range in hexes")
-    range_bracket: str = Field(description="Range bracket (short/medium/long)")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_old_format(cls, data: Any) -> Any:
+        """Map a broadside saved before the Hit Tables (hits by aim, casualties, gun damage)."""
+        if not isinstance(data, dict) or "hits" not in data:
+            return data
+        data = dict(data)
+        hits = data.pop("hits")
+        on_hull = data.get("aim") == AimPoint.HULL.value
+        data.pop("range_bracket", None)
+        data.setdefault("hull_hits", hits if on_hull else 0)
+        data.setdefault("rigging_hits", 0 if on_hull else hits)
+        data.setdefault("crew_hits", data.pop("crew_casualties", 0))
+        data.setdefault("gun_hits", data.pop("gun_damage", 0))
+        return {**_OLD_FORMAT_DEFAULTS, **data}
 
 
 class Game(BaseModel):

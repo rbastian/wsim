@@ -321,6 +321,24 @@ function lossList(losses: [string, unknown][]): string[] {
   return losses.filter(([, lost]) => lost !== 0).map(([name, lost]) => `${name} -${lost}`);
 }
 
+// The hits a pending broadside rolled. A broadside fired before the Hit Tables
+// (older games) gave its hits on the aim point, with crew casualties and gun damage.
+function pendingHits(metadata: Record<string, unknown>): [string, unknown][] {
+  if (typeof metadata.hull_hits === "number") {
+    return [
+      ["Hull", metadata.hull_hits],
+      ["Rigging", metadata.rigging_hits],
+      ["Crew", metadata.crew_hits],
+      ["Guns", metadata.gun_hits],
+    ];
+  }
+  return [
+    [metadata.aim === "rigging" ? "Rigging" : "Hull", metadata.hits ?? 0],
+    ["Crew", metadata.crew_casualties ?? 0],
+    ["Guns", metadata.gun_damage ?? 0],
+  ];
+}
+
 // The aim, what the target lost and the target's state after a broadside or after
 // combat ends, from the event's metadata. A pending broadside shows the losses it
 // rolled, which land at the end of combat. Events without the loss keys (older
@@ -332,11 +350,7 @@ function BroadsideDetails({ metadata }: { metadata?: Record<string, unknown> }) 
   const details: string[] = [];
   if (metadata.pending === true) {
     if (typeof metadata.aim === "string") details.push(`Aimed at ${metadata.aim}`);
-    const rolled = lossList([
-      [metadata.aim === "rigging" ? "Rigging" : "Hull", metadata.hits ?? 0],
-      ["Crew", metadata.crew_casualties ?? 0],
-      ["Guns", metadata.gun_damage ?? 0],
-    ]);
+    const rolled = lossList(pendingHits(metadata));
     details.push(`Rolled: ${rolled.join(", ") || "no damage"} at end of combat`);
   } else if (BROADSIDE_LOSSES.every(([, key]) => typeof metadata[key] === "number")) {
     if (typeof metadata.aim === "string") details.push(`Aimed at ${metadata.aim}`);

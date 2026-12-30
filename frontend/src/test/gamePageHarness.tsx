@@ -32,6 +32,8 @@ export function makeShip(overrides: Partial<Ship> = {}): Ship {
     crew_max: 10,
     marines_max: 2,
     crew_quality: "crack",
+    fired_L: false,
+    fired_R: false,
     load_L: "R",
     load_R: "R",
     fouled: false,

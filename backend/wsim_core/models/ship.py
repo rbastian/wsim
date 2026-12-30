@@ -52,6 +52,11 @@ class Ship(BaseModel):
     load_L: LoadState = Field(description="Left broadside load state")
     load_R: LoadState = Field(description="Right broadside load state")
 
+    # Whether each broadside has fired this game (a save from before they existed
+    # loads as fired, so it gets no Initial Broadside bonus)
+    fired_L: bool = Field(default=True, description="Left broadside has fired this game")
+    fired_R: bool = Field(default=True, description="Right broadside has fired this game")
+
     # Status flags
     fouled_with: dict[str, Annotated[int, Field(ge=1)]] = Field(
         default_factory=dict,

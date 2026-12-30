@@ -7,7 +7,7 @@ Ships can only fire at the closest enemy ship in their firing arc.
 from ..models.common import Broadside
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .arc import get_broadside_arc_hexes, hex_distance
+from .arc import get_broadside_arc_hexes, ship_range
 
 
 class TargetInfo:
@@ -32,10 +32,10 @@ class TargetInfo:
 def closest_target_distance(firing_ship: Ship, target_ship: Ship) -> int:
     """Distance used to rank targets for the closest-target rule.
 
-    Measured from the firing ship's bow to the target's bow. Arc membership
-    (and so range) is decided separately, by ship distance in arc.py.
+    The range between the ships (ship_range in arc.py), the same measure that
+    firing uses.
     """
-    return hex_distance(firing_ship.bow_hex, target_ship.bow_hex)
+    return ship_range(firing_ship, target_ship)
 
 
 def get_ships_in_arc(

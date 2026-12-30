@@ -1,50 +1,30 @@
 """Combat resolution engine with data-driven hit tables.
 
-This module implements the WS&IM combat system:
-- Loading hit tables from data files
-- Resolving broadside firing using range, gun type, and aim
-- Applying modifiers (range, crew quality)
-- Calculating hits, crew casualties, and gun damage
+This module implements the WS&IM Basic Game gunnery rules:
+- Loading the Hit Determination Table, its modifiers and Hit Tables 0-8
+- Resolving a broadside: guns firing and range give a Hit Table, shifted by crew
+  quality and the Initial Broadside; one die on that table gives the hits
+- Applying the hits of a combat phase's broadsides when combat ends
 """
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
 
-from pydantic import BaseModel, Field
-
-from ..models.common import AimPoint, Broadside, GamePhase
+from ..models.common import AimPoint, Broadside, CrewQuality, GamePhase
 from ..models.events import EventLogEntry
-from ..models.game import PendingBroadside
+from ..models.game import HitResult, HitTableShift, PendingBroadside
 from ..models.ship import Ship
-from .arc import hex_distance
+from .arc import is_hex_in_broadside_arc, ship_range, side_facing
 from .rng import RNG
 
-
-class HitResult(BaseModel):
-    """Result of a single broadside firing.
-
-    Attributes:
-        hits: Number of hits on target (hull or rigging)
-        crew_casualties: Number of crew lost
-        gun_damage: Number of guns damaged
-        range: Distance to target in hexes
-        range_bracket: Range bracket (short/medium/long)
-        die_rolls: List of die rolls made (for event log)
-        modifiers_applied: Dict of modifiers applied
-    """
-
-    hits: int = Field(ge=0, description="Number of hits")
-    crew_casualties: int = Field(ge=0, description="Crew lost")
-    gun_damage: int = Field(ge=0, description="Guns damaged")
-    range: int = Field(ge=0, description="Range in hexes")
-    range_bracket: Literal["short", "medium", "long"] = Field(description="Range bracket")
-    die_rolls: list[int] = Field(default_factory=list, description="Die rolls made")
-    modifiers_applied: dict[str, int] = Field(default_factory=dict, description="Modifiers applied")
+CARRONADE_MAX_RANGE = 2
+HULL_MAX_RANGE = 5
+MAX_HIT_TABLE = 8
 
 
 class HitTables:
-    """Hit tables loader and lookup."""
+    """The Basic Game gunnery tables, loaded from a JSON file."""
 
     def __init__(self, tables_file: Path | None = None):
         """Initialize hit tables.
@@ -60,85 +40,106 @@ class HitTables:
         with open(tables_file) as f:
             self.data = json.load(f)
 
-    def get_range_bracket(self, distance: int) -> Literal["short", "medium", "long"]:
-        """Get range bracket for a given distance.
+    @staticmethod
+    def _row(rows: list[dict], guns_firing: int) -> dict:
+        """The row of a table keyed by guns firing (min_guns to max_guns, null = no limit)."""
+        for row in rows:
+            if row["min_guns"] <= guns_firing and (
+                row["max_guns"] is None or guns_firing <= row["max_guns"]
+            ):
+                return row
+        raise ValueError(f"No table row for {guns_firing} guns firing")
 
-        Args:
-            distance: Distance in hexes
+    def base_table(self, guns_firing: int, distance: int, rake: bool) -> int:
+        """Hit Table number from the Hit Determination Table (the raking number if rake)."""
+        row = self._row(self.data["hit_determination"], guns_firing)
+        for column, bounds in enumerate(self.data["range_columns"]):
+            if bounds["min_range"] <= distance <= bounds["max_range"]:
+                return row["raking" if rake else "plain"][column]
+        raise ValueError(f"No Hit Determination Table column for range {distance}")
 
-        Returns:
-            Range bracket name
-        """
-        for bracket, info in self.data["range_brackets"].items():
-            if info["min"] <= distance <= info["max"]:
-                return bracket
-        # Default to long if out of range
-        return "long"
+    def crew_quality_shift(self, guns_firing: int, crew_quality: CrewQuality) -> int:
+        """Hit Table shift for the firing ship's crew quality."""
+        return self._row(self.data["modifiers"], guns_firing)[crew_quality.value]
 
-    def get_hits_for_roll(
-        self,
-        die_roll: int,
-        range_bracket: Literal["short", "medium", "long"],
-        aim: AimPoint,
-    ) -> int:
-        """Look up number of hits for a die roll.
+    def initial_broadside_shift(self, guns_firing: int) -> int:
+        """Hit Table shift for a broadside's first firing."""
+        return self._row(self.data["modifiers"], guns_firing)["initial_broadside"]
 
-        Args:
-            die_roll: D6 result (1-6)
-            range_bracket: Range bracket
-            aim: Hull or rigging
-
-        Returns:
-            Number of hits for this roll
-        """
-        aim_key = aim.value  # "hull" or "rigging"
-        table = self.data["hit_table"][aim_key][range_bracket]
-        return table[str(die_roll)]
-
-    def get_crew_casualties_for_roll(self, die_roll: int) -> int:
-        """Look up crew casualties for a hull hit.
-
-        Args:
-            die_roll: D6 result (1-6)
-
-        Returns:
-            Number of crew casualties
-        """
-        return self.data["crew_casualties"][str(die_roll)]
-
-    def get_gun_damage_for_roll(self, die_roll: int, at_short_range: bool) -> int:
-        """Look up gun damage for a hull hit.
-
-        Args:
-            die_roll: D6 result (1-6)
-            at_short_range: Whether firing was at short range
-
-        Returns:
-            Number of guns damaged (0 if not at short range)
-        """
-        if not at_short_range:
-            return 0
-        return self.data["gun_damage"]["short_range"][str(die_roll)]
+    def hits(self, table: int, aim: AimPoint, die_roll: int) -> dict[str, int]:
+        """Hits {hull, rigging, crew, guns} for a die roll on a Hit Table, hull or rigging."""
+        return dict(self.data["hit_tables"][str(table)][aim.value][str(die_roll)])
 
 
-def get_crew_quality_modifier(ship: Ship, initial_crew: int) -> int:
-    """Calculate crew quality modifier based on casualties.
+def broadside_guns(ship: Ship, broadside: Broadside) -> int:
+    """All undamaged guns of a broadside: long guns and carronades."""
+    if broadside == Broadside.L:
+        return ship.guns_L + ship.carronades_L
+    return ship.guns_R + ship.carronades_R
 
-    Args:
-        ship: Ship to check
-        initial_crew: Ship's initial crew value
 
-    Returns:
-        Modifier to hit rolls (0, -1, or -2)
+def guns_firing(ship: Ship, broadside: Broadside, distance: int) -> int:
+    """Undamaged long guns of the broadside, plus its carronades at range 1 or 2."""
+    if distance <= CARRONADE_MAX_RANGE:
+        return broadside_guns(ship, broadside)
+    return ship.guns_L if broadside == Broadside.L else ship.guns_R
+
+
+def can_reach(firing_ship: Ship, target_ship: Ship, broadside: Broadside) -> bool:
+    """Whether any gun of the broadside can fire at the target's range."""
+    return guns_firing(firing_ship, broadside, ship_range(firing_ship, target_ship)) > 0
+
+
+def fire_refusal(
+    firing_ship: Ship, target_ship: Ship, broadside: Broadside, aim: AimPoint
+) -> str | None:
+    """Why a broadside may not fire at a legal target with this aim, or None if it may."""
+    distance = ship_range(firing_ship, target_ship)
+    if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
+        return f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging"
+    if not can_reach(firing_ship, target_ship, broadside):
+        return (
+            f"No guns can fire at range {distance}: "
+            f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
+        )
+    return None
+
+
+def target_arcs_holding(target_ship: Ship, firing_ship: Ship) -> list[Broadside]:
+    """The target's broadsides whose arc holds a hex of the firing ship."""
+    return [
+        side
+        for side in (Broadside.L, Broadside.R)
+        if any(
+            is_hex_in_broadside_arc(target_ship, hex_coord, side)
+            for hex_coord in (firing_ship.bow_hex, firing_ship.stern_hex)
+        )
+    ]
+
+
+def is_rake(firing_ship: Ship, target_ship: Ship) -> bool:
+    """A rake: no hex of the firing ship lies in either of the target's broadside arcs.
+
+    The target is already in the firing broadside's arc (it is a legal target).
     """
-    crew_ratio = ship.crew / initial_crew if initial_crew > 0 else 0
+    return not target_arcs_holding(target_ship, firing_ship)
 
-    if crew_ratio >= 0.75:  # At least 75% crew
-        return 0
-    elif crew_ratio >= 0.5:  # At least 50% crew
-        return -1
-    else:  # Less than 50% crew
-        return -2
+
+def gun_hit_broadside(target_ship: Ship, firing_ship: Ship) -> Broadside:
+    """The target broadside that loses the gun hits of a broadside from firing_ship.
+
+    The broadside whose arc holds the firing ship; else the side the firing ship lies
+    on; dead ahead or astern, the broadside with more guns left (L on a tie).
+    """
+    in_arc = target_arcs_holding(target_ship, firing_ship)
+    if len(in_arc) == 1:
+        return in_arc[0]
+    side = side_facing(target_ship, firing_ship)
+    if side is not None:
+        return side
+    if broadside_guns(target_ship, Broadside.R) > broadside_guns(target_ship, Broadside.L):
+        return Broadside.R
+    return Broadside.L
 
 
 def resolve_broadside_fire(
@@ -148,87 +149,94 @@ def resolve_broadside_fire(
     aim: AimPoint,
     rng: RNG,
     hit_tables: HitTables,
-    initial_crew: int,
 ) -> HitResult:
-    """Resolve a broadside firing and calculate hits.
+    """Resolve a broadside firing on the Hit Determination Table and Hit Tables 0-8.
 
-    This function:
-    1. Calculates range and range bracket
-    2. Determines number of guns firing
-    3. Applies crew quality modifier
-    4. Rolls dice for each gun
-    5. Looks up hits in tables
-    6. If hull hits: rolls for crew casualties and gun damage
+    Guns firing and range give the base Hit Table (the raking number for a rake that
+    is not the Initial Broadside). Crew quality and the Initial Broadside shift it.
+    Below 0 is a miss with no roll; above 8 uses Table 8. One die on that table's
+    hull or rigging column gives the hits.
 
     Args:
         firing_ship: Ship doing the firing
-        target_ship: Target ship
+        target_ship: Target ship (a legal target of this broadside)
         broadside: Which broadside (L or R)
         aim: Hull or rigging
         rng: Random number generator
         hit_tables: Hit tables instance
-        initial_crew: Firing ship's initial crew (for quality modifier)
 
     Returns:
-        HitResult with all calculated values
+        HitResult with the table used and the hits rolled
     """
-    # Calculate range
-    distance = hex_distance(firing_ship.bow_hex, target_ship.bow_hex)
-    range_bracket = hit_tables.get_range_bracket(distance)
+    distance = ship_range(firing_ship, target_ship)
+    guns = guns_firing(firing_ship, broadside, distance)
+    rake = is_rake(firing_ship, target_ship)
+    initial = not (firing_ship.fired_L if broadside == Broadside.L else firing_ship.fired_R)
+    base = hit_tables.base_table(guns, distance, rake=rake and not initial)
 
-    # Get number of guns (regular guns only in MVP, carronades would be separate)
-    num_guns = firing_ship.guns_L if broadside == Broadside.L else firing_ship.guns_R
+    shifts = [
+        HitTableShift(
+            label=firing_ship.crew_quality.value.capitalize(),
+            value=hit_tables.crew_quality_shift(guns, firing_ship.crew_quality),
+        )
+    ]
+    if initial:
+        shifts.append(
+            HitTableShift(label="Initial broadside", value=hit_tables.initial_broadside_shift(guns))
+        )
+    shifts = [shift for shift in shifts if shift.value]
+    number = base + sum(shift.value for shift in shifts)
 
-    # Calculate modifiers
-    crew_modifier = get_crew_quality_modifier(firing_ship, initial_crew)
-    modifiers = {
-        "crew_quality": crew_modifier,
-    }
-
-    # Roll for each gun and accumulate hits
-    total_hits = 0
-    die_rolls = []
-
-    for _ in range(num_guns):
-        # Roll D6
-        raw_roll = rng.roll_d6()
-        die_rolls.append(raw_roll)
-
-        # Apply modifiers (but clamp to valid die range 1-6)
-        modified_roll = max(1, min(6, raw_roll + crew_modifier))
-
-        # Look up hits
-        hits = hit_tables.get_hits_for_roll(modified_roll, range_bracket, aim)
-        total_hits += hits
-
-    # If aiming at hull and got hits, roll for crew casualties and gun damage
-    crew_casualties = 0
-    gun_damage = 0
-
-    if aim == AimPoint.HULL and total_hits > 0:
-        # Roll once for crew casualties per hull hit
-        for _ in range(total_hits):
-            casualty_roll = rng.roll_d6()
-            die_rolls.append(casualty_roll)
-            crew_casualties += hit_tables.get_crew_casualties_for_roll(casualty_roll)
-
-        # Roll for gun damage if at short range
-        at_short_range = range_bracket == "short"
-        if at_short_range:
-            for _ in range(total_hits):
-                gun_roll = rng.roll_d6()
-                die_rolls.append(gun_roll)
-                gun_damage += hit_tables.get_gun_damage_for_roll(gun_roll, at_short_range)
+    final_table: int | None = None
+    die_roll: int | None = None
+    hits = {"hull": 0, "rigging": 0, "crew": 0, "guns": 0}
+    if number >= 0:
+        final_table = min(number, MAX_HIT_TABLE)
+        die_roll = rng.roll_d6()
+        hits = hit_tables.hits(final_table, aim, die_roll)
 
     return HitResult(
-        hits=total_hits,
-        crew_casualties=crew_casualties,
-        gun_damage=gun_damage,
+        guns_firing=guns,
         range=distance,
-        range_bracket=range_bracket,
-        die_rolls=die_rolls,
-        modifiers_applied=modifiers,
+        rake=rake,
+        initial=initial,
+        base_table=base,
+        shifts=shifts,
+        final_table=final_table,
+        die_roll=die_roll,
+        hull_hits=hits["hull"],
+        rigging_hits=hits["rigging"],
+        crew_hits=hits["crew"],
+        gun_hits=hits["guns"],
+        gun_broadside=gun_hit_broadside(target_ship, firing_ship),
     )
+
+
+def broadside_fire_summary(
+    firing_name: str, broadside: Broadside, target_name: str, result: HitResult
+) -> str:
+    """Describe a broadside: the guns, range, Hit Table and what the roll gave.
+
+    For example 'HMS Swift fired L broadside at Vengeur: 10 guns at range 3, Table 2
+    (base 1, Crack +1), rolled 4: Hull -1, Guns -1'.
+    """
+    number = result.base_table + sum(shift.value for shift in result.shifts)
+    table_parts = [f"base {result.base_table}"]
+    table_parts += [f"{shift.label} {shift.value:+d}" for shift in result.shifts]
+    if number > MAX_HIT_TABLE:
+        table_parts.append(f"capped at {MAX_HIT_TABLE}")
+    summary = (
+        f"{firing_name} fired {broadside.value} broadside at {target_name}: "
+        f"{result.guns_firing} guns at range {result.range}"
+        f"{', raking' if result.rake else ''}, "
+        f"Table {min(number, MAX_HIT_TABLE)} ({', '.join(table_parts)})"
+    )
+    if result.die_roll is None:
+        return f"{summary}: automatic miss"
+    losses = format_losses(
+        result.hull_hits, result.rigging_hits, result.crew_hits, result.gun_hits, "no effect"
+    )
+    return f"{summary}, rolled {result.die_roll}: {losses}"
 
 
 def can_fire_broadside(ship: Ship, broadside: Broadside) -> bool:
@@ -252,9 +260,8 @@ def can_fire_broadside(ship: Ship, broadside: Broadside) -> bool:
     if load_state == LoadState.EMPTY:
         return False
 
-    # Must have at least one gun on that side
-    num_guns = ship.guns_L if broadside == Broadside.L else ship.guns_R
-    return num_guns > 0
+    # Must have at least one long gun or carronade on that side
+    return broadside_guns(ship, broadside) > 0
 
 
 def get_legal_targets(
@@ -323,66 +330,57 @@ def get_legal_targets(
     return closest_ships
 
 
-def apply_damage(ship: Ship, hit_result: HitResult, aim: AimPoint, broadside: Broadside) -> None:
-    """Apply damage to a ship from a broadside firing.
+def _remove_guns(ship: Ship, broadside: Broadside, count: int) -> None:
+    """Remove guns from a broadside, long guns before carronades, in place.
 
-    This modifies the ship in place, updating hull/rigging, crew, and guns.
-    Also updates struck status if hull reaches 0.
-
-    Args:
-        ship: Target ship to damage (modified in place)
-        hit_result: Result from resolve_broadside_fire
-        aim: Whether firing aimed at hull or rigging
-        broadside: Which broadside was hit (for gun damage)
+    When the broadside has none left, each further gun comes off the other broadside.
+    Nothing goes below 0.
     """
-    apply_summed_damage(
-        ship,
-        hull_hits=hit_result.hits if aim == AimPoint.HULL else 0,
-        rigging_hits=hit_result.hits if aim == AimPoint.RIGGING else 0,
-        crew_casualties=hit_result.crew_casualties,
-        gun_damage=hit_result.gun_damage,
-    )
+    other = Broadside.R if broadside == Broadside.L else Broadside.L
+    for side in (broadside, other):
+        for field in (f"guns_{side.value}", f"carronades_{side.value}"):
+            removed = min(count, getattr(ship, field))
+            setattr(ship, field, getattr(ship, field) - removed)
+            count -= removed
 
 
 def apply_summed_damage(
-    ship: Ship, hull_hits: int, rigging_hits: int, crew_casualties: int, gun_damage: int
+    ship: Ship,
+    hull_hits: int,
+    rigging_hits: int,
+    crew_hits: int,
+    gun_hits: Mapping[Broadside, int],
 ) -> None:
-    """Apply hull, rigging, crew and gun losses to a ship in place.
+    """Apply hull, rigging, crew and gun hits to a ship in place.
 
-    Each track stops at 0. Gun damage is split between the broadsides in proportion
-    to their guns. The ship strikes when its hull reaches 0.
+    Each track stops at 0. The gun hits on each broadside remove its long guns, then
+    its carronades, then spill to the other broadside. The ship strikes when its hull
+    reaches 0.
 
     Args:
         ship: Target ship to damage (modified in place)
         hull_hits: Hits on the hull
         rigging_hits: Hits on the rigging
-        crew_casualties: Crew lost
-        gun_damage: Guns damaged
+        crew_hits: Hits on the crew
+        gun_hits: Gun hits by the broadside they land on
     """
     ship.hull = max(0, ship.hull - hull_hits)
     ship.rigging = max(0, ship.rigging - rigging_hits)
-
-    if crew_casualties > 0:
-        ship.crew = max(0, ship.crew - crew_casualties)
-
-    if gun_damage > 0:
-        # For MVP, gun damage is applied to both broadsides proportionally
-        total_guns = ship.guns_L + ship.guns_R
-        if total_guns > 0:
-            damage_left = (gun_damage * ship.guns_L) // total_guns
-            damage_right = gun_damage - damage_left
-            ship.guns_L = max(0, ship.guns_L - damage_left)
-            ship.guns_R = max(0, ship.guns_R - damage_right)
+    ship.crew = max(0, ship.crew - crew_hits)
+    for broadside, count in gun_hits.items():
+        _remove_guns(ship, broadside, count)
 
     # Check if ship should strike (hull reaches 0)
     if ship.hull <= 0:
         ship.struck = True
 
 
-def format_losses(hull: int, rigging: int, crew: int, guns: int) -> str:
-    """Describe losses as 'Hull -2, Crew -2', leaving out zeros; 'no damage' if all are zero."""
+def format_losses(
+    hull: int, rigging: int, crew: int, guns: int, none_text: str = "no damage"
+) -> str:
+    """Describe losses as 'Hull -2, Crew -2', leaving out zeros; none_text if all are zero."""
     losses = {"Hull": hull, "Rigging": rigging, "Crew": crew, "Guns": guns}
-    return ", ".join(f"{name} -{lost}" for name, lost in losses.items() if lost) or "no damage"
+    return ", ".join(f"{name} -{lost}" for name, lost in losses.items() if lost) or none_text
 
 
 def apply_pending_broadsides(
@@ -390,9 +388,9 @@ def apply_pending_broadsides(
 ) -> tuple[dict[str, Ship], list[EventLogEntry]]:
     """Apply the damage of every broadside fired this combat phase.
 
-    For each target, the hull hits of hull-aimed broadsides and the rigging hits of
-    rigging-aimed ones are summed with the crew casualties and gun damage, and applied
-    once with apply_summed_damage. Each target that lost anything gets one
+    For each target, the hull, rigging and crew hits are summed, the gun hits are
+    summed by the target broadside they land on, and all are applied once with
+    apply_summed_damage. Each target that lost anything gets one
     damage_applied event, in the order the targets were first fired at.
 
     Args:
@@ -412,19 +410,26 @@ def apply_pending_broadsides(
     for target_id, shots in shots_by_target.items():
         before = ships[target_id]
         target = before.model_copy()
+        gun_hits = {
+            side: sum(s.gun_hits for s in shots if s.gun_broadside == side)
+            for side in (Broadside.L, Broadside.R)
+        }
         apply_summed_damage(
             target,
-            hull_hits=sum(s.hits for s in shots if s.aim == AimPoint.HULL),
-            rigging_hits=sum(s.hits for s in shots if s.aim == AimPoint.RIGGING),
-            crew_casualties=sum(s.crew_casualties for s in shots),
-            gun_damage=sum(s.gun_damage for s in shots),
+            hull_hits=sum(s.hull_hits for s in shots),
+            rigging_hits=sum(s.rigging_hits for s in shots),
+            crew_hits=sum(s.crew_hits for s in shots),
+            gun_hits=gun_hits,
         )
         updated[target_id] = target
 
         hull_lost = before.hull - target.hull
         rigging_lost = before.rigging - target.rigging
         crew_lost = before.crew - target.crew
-        guns_lost = (before.guns_L + before.guns_R) - (target.guns_L + target.guns_R)
+        guns_lost = sum(
+            broadside_guns(before, side) - broadside_guns(target, side)
+            for side in (Broadside.L, Broadside.R)
+        )
         if not (hull_lost or rigging_lost or crew_lost or guns_lost):
             continue
 

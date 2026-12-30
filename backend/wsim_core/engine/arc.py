@@ -15,6 +15,7 @@ from ..models.ship import Ship
 _ARC_MIN_DEGREES = 30.0
 _ARC_MAX_DEGREES = 150.0
 _BEARING_TOLERANCE_DEGREES = 1e-6
+_CROSS_TOLERANCE = 1e-9
 _SQRT3 = math.sqrt(3)
 
 
@@ -40,6 +41,18 @@ def _ship_distance(bow: HexCoord, stern: HexCoord, hex_coord: HexCoord) -> int:
     return min(hex_distance(bow, hex_coord), hex_distance(stern, hex_coord))
 
 
+def _bearing_from_axis(bow: HexCoord, stern: HexCoord, x: float, y: float) -> tuple[float, float]:
+    """Cross and dot products of a ship's axis with the vector from its midpoint to (x, y).
+
+    With screen y pointing down, a negative cross product is to port (left).
+    """
+    bow_x, bow_y = _pixel_centre(bow.col, bow.row)
+    stern_x, stern_y = _pixel_centre(stern.col, stern.row)
+    axis_x, axis_y = bow_x - stern_x, bow_y - stern_y
+    to_x, to_y = x - (bow_x + stern_x) / 2, y - (bow_y + stern_y) / 2
+    return (axis_x * to_y - axis_y * to_x, axis_x * to_x + axis_y * to_y)
+
+
 def _in_broadside_arc(
     bow: HexCoord,
     stern: HexCoord,
@@ -59,15 +72,7 @@ def _in_broadside_arc(
     if not 1 <= _ship_distance(bow, stern, hex_coord) <= max_range:
         return False
 
-    bow_x, bow_y = _pixel_centre(bow.col, bow.row)
-    stern_x, stern_y = _pixel_centre(stern.col, stern.row)
-    axis_x, axis_y = bow_x - stern_x, bow_y - stern_y
-    hex_x, hex_y = _pixel_centre(hex_coord.col, hex_coord.row)
-    to_x, to_y = hex_x - (bow_x + stern_x) / 2, hex_y - (bow_y + stern_y) / 2
-
-    # With screen y pointing down, a negative cross product is to port (left).
-    cross = axis_x * to_y - axis_y * to_x
-    dot = axis_x * to_x + axis_y * to_y
+    cross, dot = _bearing_from_axis(bow, stern, *_pixel_centre(hex_coord.col, hex_coord.row))
     if (cross < 0) != (broadside == Broadside.L):
         return False
     angle = math.degrees(math.atan2(abs(cross), dot))
@@ -136,6 +141,26 @@ def hex_distance(hex1: HexCoord, hex2: HexCoord) -> int:
 
     # Distance in cube coordinates is (|q1-q2| + |r1-r2| + |s1-s2|) / 2
     return (abs(q1 - q2) + abs(r1 - r2) + abs(s1 - s2)) // 2
+
+
+def ship_range(ship: Ship, other: Ship) -> int:
+    """Range between two ships: the shortest distance between a hex of each."""
+    return min(
+        _ship_distance(ship.bow_hex, ship.stern_hex, hex_coord)
+        for hex_coord in (other.bow_hex, other.stern_hex)
+    )
+
+
+def side_facing(ship: Ship, other: Ship) -> Broadside | None:
+    """The side of ship that other's midpoint lies on; None if dead ahead or astern."""
+    bow_x, bow_y = _pixel_centre(other.bow_hex.col, other.bow_hex.row)
+    stern_x, stern_y = _pixel_centre(other.stern_hex.col, other.stern_hex.row)
+    cross, _ = _bearing_from_axis(
+        ship.bow_hex, ship.stern_hex, (bow_x + stern_x) / 2, (bow_y + stern_y) / 2
+    )
+    if abs(cross) < _CROSS_TOLERANCE:
+        return None
+    return Broadside.L if cross < 0 else Broadside.R
 
 
 def is_hex_in_broadside_arc(
