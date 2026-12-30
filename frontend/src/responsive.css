@@ -131,6 +131,10 @@
     height: 40px !important;
   }
 
+  .wind-rose-caption-ship {
+    display: none;
+  }
+
   .turn-phase-indicator {
     gap: 8px !important;
   }
