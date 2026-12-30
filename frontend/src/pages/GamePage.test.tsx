@@ -455,7 +455,10 @@ describe("GamePage event log", () => {
     await user.click(within(shipPanel()).getByRole("radio", { name: /^Starboard broadside/ }));
     expect(late.resolve).not.toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "P1: Done firing" }));
+    // Pressed from the keyboard: a mouse click outside the panel closes it once its 100 ms
+    // click-outside delay has passed, and on a slow run the panel would then hide its controls
+    screen.getByRole("button", { name: "P1: Done firing" }).focus();
+    await user.keyboard("{Enter}");
     await act(async () => late.resolve?.());
   }
 
