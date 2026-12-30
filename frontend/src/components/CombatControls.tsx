@@ -199,7 +199,7 @@ export function CombatControls({
   const shipsInArc =
     selectedBroadside && arcData
       ? arcData.ships_in_arc
-          .filter((shipId) => game.ships[shipId])
+          .filter((shipId) => game.ships[shipId] && !game.ships[shipId].escaped)
           .map((shipId) => {
             const targetShip = game.ships[shipId];
             const isValid = arcData.valid_targets.includes(shipId);

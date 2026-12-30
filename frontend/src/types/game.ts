@@ -55,6 +55,8 @@ export interface Ship {
   fouled: boolean;
   fouled_with: Record<string, number>;
   struck: boolean;
+  // Sailed or drifted off the map: out of the battle, not drawn on the map
+  escaped: boolean;
   turns_without_bow_advance: number;
 }
 

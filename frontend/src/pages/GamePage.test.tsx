@@ -1040,6 +1040,47 @@ describe("GamePage with a side whose ships have all struck", () => {
   });
 });
 
+describe("GamePage with a ship that sailed off the map", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const HOLDS_THE_FIELD = "Vengeur has left the battle. The British hold the field.";
+
+  it("does not draw the ship, lists it in the HUD and announces who holds the field", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({
+      p1_orders: { turn_number: 1, side: "P1", orders: [], ready: true },
+      p2_orders: { turn_number: 1, side: "P2", orders: [], ready: true },
+    });
+    const after: Game = {
+      ...before,
+      revision: 1,
+      phase: "reload",
+      game_ended: true,
+      winner: "P1",
+      ships: { ...before.ships, p2_frigate: { ...before.ships.p2_frigate, escaped: true } },
+      event_log: [
+        makeEvent({ event_type: "ship_escaped", summary: "Vengeur sails off the map and leaves the battle" }),
+        makeEvent({ event_type: "game_end", summary: HOLDS_THE_FIELD }),
+      ],
+    };
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.resolveMovement.mockResolvedValue({ state: after, events: after.event_log });
+    renderGamePage();
+
+    expect(await screen.findByRole("button", { name: /^Vengeur, / })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /resolve movement/i }));
+
+    expect(within(await endBanner()).getByText(HOLDS_THE_FIELD)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Vengeur, / })).toBeNull();
+    expect(screen.getByRole("button", { name: /^HMS Swift, / })).toBeInTheDocument();
+    const escaped = screen.getByRole("list", { name: "Ships that left the battle" });
+    expect(within(escaped).getByText("Vengeur (escaped)")).toBeInTheDocument();
+    await waitFor(() => expect(alertRegion()).toHaveTextContent(HOLDS_THE_FIELD));
+  });
+});
+
 describe("GamePage map scale", () => {
   const MAP_AREA = { width: 1600, height: 650 };
   const HEX_SIZE = 38;
