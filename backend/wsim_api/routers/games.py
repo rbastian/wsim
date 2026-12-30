@@ -5,14 +5,17 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from wsim_core.engine.arc import get_broadside_arc_hexes
+from wsim_core.engine.arc import get_broadside_arc_hexes, ship_range
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import (
+    CARRONADE_MAX_RANGE,
+    HULL_MAX_RANGE,
     HitTables,
     apply_pending_broadsides,
+    broadside_fire_summary,
     can_fire_broadside,
-    format_losses,
     get_legal_targets,
+    guns_firing,
     resolve_broadside_fire,
 )
 from wsim_core.engine.drift import check_and_apply_drift
@@ -709,9 +712,10 @@ async def fire_broadside(
     1. Refuses fire once the game has ended or the firing ship's side is done
     2. Validates that the firing ship can fire (not struck, broadside loaded)
     3. Validates that the target is legal (closest enemy in arc)
-    4. Resolves the broadside firing using hit tables
-    5. Marks the broadside as empty (fired) and records the pending broadside
-    6. Returns updated state and combat events
+    4. Refuses hull aim beyond range 5, and a broadside with no gun that can reach
+    5. Resolves the broadside on the Hit Determination Table and Hit Tables 0-8
+    6. Marks the broadside as empty and fired, and records the pending broadside
+    7. Returns updated state and combat events
 
     Args:
         game_id: The game identifier
@@ -770,8 +774,7 @@ async def fire_broadside(
         load_state = firing_ship.load_L if broadside == Broadside.L else firing_ship.load_R
         if load_state == LoadState.EMPTY:
             reasons.append("broadside is not loaded")
-        num_guns = firing_ship.guns_L if broadside == Broadside.L else firing_ship.guns_R
-        if num_guns <= 0:
+        if guns_firing(firing_ship, broadside, distance=1) <= 0:
             reasons.append("no guns on this broadside")
 
         raise HTTPException(
@@ -814,32 +817,28 @@ async def fire_broadside(
             status_code=404, detail=f"Target ship '{request.target_ship_id}' not found"
         ) from e
 
-    # Get initial crew for firing ship (for crew quality modifier)
-    # We need to load the scenario to get initial stats
-    scenario_file = SCENARIOS_DIR / f"{game.scenario_id}.json"
-    try:
-        scenario = load_scenario_from_file(scenario_file)
-        initial_crew = next(
-            (s.crew for s in scenario.ships if s.id == firing_ship.id),
-            firing_ship.crew,
+    distance = ship_range(firing_ship, target_ship)
+    if aim == AimPoint.HULL and distance > HULL_MAX_RANGE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Beyond range {HULL_MAX_RANGE} a broadside may only fire at rigging",
         )
-    except (ScenarioLoadError, StopIteration):
-        # If we can't load scenario, use current crew as fallback
-        initial_crew = firing_ship.crew
+    if guns_firing(firing_ship, broadside, distance) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"No guns can fire at range {distance}: "
+                f"carronades fire only at range {CARRONADE_MAX_RANGE} or less"
+            ),
+        )
 
-    # Create RNG and hit tables
-    rng = create_rng()
-    hit_tables = HitTables()
-
-    # Resolve the broadside firing
     hit_result = resolve_broadside_fire(
         firing_ship=firing_ship,
         target_ship=target_ship,
         broadside=broadside,
         aim=aim,
-        rng=rng,
-        hit_tables=hit_tables,
-        initial_crew=initial_crew,
+        rng=create_rng(),
+        hit_tables=HitTables(),
     )
 
     # The damage lands when combat ends; record it as pending
@@ -849,35 +848,24 @@ async def fire_broadside(
             broadside=broadside,
             target_ship_id=target_ship.id,
             aim=aim,
-            hits=hit_result.hits,
-            crew_casualties=hit_result.crew_casualties,
-            gun_damage=hit_result.gun_damage,
-            range=hit_result.range,
-            range_bracket=hit_result.range_bracket,
+            **hit_result.model_dump(),
         )
     )
-    loss_text = format_losses(
-        hull=hit_result.hits if aim == AimPoint.HULL else 0,
-        rigging=hit_result.hits if aim == AimPoint.RIGGING else 0,
-        crew=hit_result.crew_casualties,
-        guns=hit_result.gun_damage,
-    )
 
-    # Mark broadside as fired (empty)
+    # Mark broadside as fired (empty), and as no longer the Initial Broadside
     if broadside == Broadside.L:
         firing_ship.load_L = LoadState.EMPTY
+        firing_ship.fired_L = True
     else:
         firing_ship.load_R = LoadState.EMPTY
+        firing_ship.fired_R = True
 
     # Create combat event
     event = EventLogEntry(
         turn_number=turn,
         phase=GamePhase.COMBAT,
         event_type="broadside_fire",
-        summary=(
-            f"{firing_ship.name} fired {request.broadside} broadside at {target_ship.name} "
-            f"(aimed at {aim.value}): {loss_text} at end of combat"
-        ),
+        summary=broadside_fire_summary(firing_ship.name, broadside, target_ship.name, hit_result),
         metadata={
             "firing_ship_id": firing_ship.id,
             "firing_ship_name": firing_ship.name,
@@ -885,14 +873,8 @@ async def fire_broadside(
             "target_ship_name": target_ship.name,
             "broadside": request.broadside,
             "aim": aim.value,
-            "range": hit_result.range,
-            "range_bracket": hit_result.range_bracket,
-            "hits": hit_result.hits,
-            "crew_casualties": hit_result.crew_casualties,
-            "gun_damage": hit_result.gun_damage,
             "pending": True,
-            "die_rolls": hit_result.die_rolls,
-            "modifiers": hit_result.modifiers_applied,
+            **hit_result.model_dump(mode="json"),
         },
     )
 

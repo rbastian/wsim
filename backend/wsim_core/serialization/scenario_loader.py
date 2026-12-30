@@ -134,6 +134,8 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
             or nation_crew_quality(nationalities.get(scenario_ship.side)),
             load_L=scenario_ship.initial_load.L,
             load_R=scenario_ship.initial_load.R,
+            fired_L=False,
+            fired_R=False,
             struck=False,
             turns_without_bow_advance=0,
         )

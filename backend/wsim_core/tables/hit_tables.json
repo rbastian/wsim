@@ -1,70 +1,197 @@
 {
-  "_comment": "WS&IM hit tables for beginner rules (roundshot only)",
-  "_description": "Tables are indexed by range bracket and gun type. Results are per gun firing.",
-  "_version": "mvp_v1",
-
-  "range_brackets": {
-    "short": { "min": 0, "max": 2, "modifier": 1 },
-    "medium": { "min": 3, "max": 5, "modifier": 0 },
-    "long": { "min": 6, "max": 10, "modifier": -1 }
-  },
-
-  "gun_types": {
-    "regular": {
-      "description": "Standard long guns",
-      "max_range": 10
+  "_comment": "WS&IM Basic Game gunnery tables (1975 Avalon Hill tables sheet). Critical hits (*) are not used.",
+  "range_columns": [
+    {"min_range": 1, "max_range": 1},
+    {"min_range": 2, "max_range": 2},
+    {"min_range": 3, "max_range": 3},
+    {"min_range": 4, "max_range": 4},
+    {"min_range": 5, "max_range": 6},
+    {"min_range": 7, "max_range": 10}
+  ],
+  "hit_determination": [
+    {"min_guns": 1, "max_guns": 3, "plain": [1, 0, -1, -2, -3, -4], "raking": [2, 1, 0, -1, -2, -3]},
+    {"min_guns": 4, "max_guns": 6, "plain": [1, 1, 0, -1, -2, -3], "raking": [2, 2, 1, 0, -1, -2]},
+    {"min_guns": 7, "max_guns": 9, "plain": [2, 1, 0, -1, -2, -3], "raking": [3, 2, 1, 0, -1, -2]},
+    {"min_guns": 10, "max_guns": 12, "plain": [2, 2, 1, 0, -1, -2], "raking": [4, 3, 2, 1, 0, -1]},
+    {"min_guns": 13, "max_guns": 15, "plain": [3, 2, 1, 0, -1, -2], "raking": [5, 4, 3, 2, 1, 0]},
+    {"min_guns": 16, "max_guns": 18, "plain": [3, 3, 2, 1, 0, -1], "raking": [6, 5, 4, 3, 2, 1]},
+    {"min_guns": 19, "max_guns": 21, "plain": [4, 3, 2, 1, 0, -1], "raking": [7, 6, 5, 4, 3, 2]},
+    {"min_guns": 22, "max_guns": 24, "plain": [4, 4, 3, 2, 1, 0], "raking": [8, 7, 6, 5, 4, 3]},
+    {"min_guns": 25, "max_guns": null, "plain": [5, 4, 3, 2, 1, 0], "raking": [9, 8, 7, 6, 5, 4]}
+  ],
+  "modifiers": [
+    {"min_guns": 1, "max_guns": 3, "elite": 1, "crack": 1, "average": 0, "green": 0, "poor": -1, "initial_broadside": 1},
+    {"min_guns": 4, "max_guns": 6, "elite": 1, "crack": 1, "average": 0, "green": 0, "poor": -1, "initial_broadside": 1},
+    {"min_guns": 7, "max_guns": 9, "elite": 2, "crack": 1, "average": 0, "green": 0, "poor": -1, "initial_broadside": 1},
+    {"min_guns": 10, "max_guns": 12, "elite": 2, "crack": 1, "average": 0, "green": 0, "poor": -1, "initial_broadside": 1},
+    {"min_guns": 13, "max_guns": 15, "elite": 2, "crack": 2, "average": 0, "green": 0, "poor": -1, "initial_broadside": 2},
+    {"min_guns": 16, "max_guns": 18, "elite": 2, "crack": 2, "average": 0, "green": -1, "poor": -1, "initial_broadside": 2},
+    {"min_guns": 19, "max_guns": 21, "elite": 2, "crack": 2, "average": 0, "green": -1, "poor": -2, "initial_broadside": 2},
+    {"min_guns": 22, "max_guns": 24, "elite": 2, "crack": 2, "average": 0, "green": -1, "poor": -2, "initial_broadside": 2},
+    {"min_guns": 25, "max_guns": null, "elite": 3, "crack": 2, "average": 0, "green": -1, "poor": -2, "initial_broadside": 2}
+  ],
+  "hit_tables": {
+    "0": {
+      "hull": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "2": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "3": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "4": {"hull": 0, "rigging": 0, "crew": 1, "guns": 0},
+        "5": {"hull": 1, "rigging": 0, "crew": 0, "guns": 0},
+        "6": {"hull": 0, "rigging": 0, "crew": 0, "guns": 1}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "2": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "3": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "4": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "5": {"hull": 0, "rigging": 1, "crew": 0, "guns": 0},
+        "6": {"hull": 0, "rigging": 0, "crew": 1, "guns": 0}
+      }
     },
-    "carronade": {
-      "description": "Short-range carronades",
-      "max_range": 3
-    }
-  },
-
-  "hit_table": {
-    "_comment": "D6 roll results. Key is die value (1-6), value is number of hits",
-    "hull": {
-      "short": { "1": 0, "2": 0, "3": 1, "4": 1, "5": 1, "6": 2 },
-      "medium": { "1": 0, "2": 0, "3": 0, "4": 1, "5": 1, "6": 1 },
-      "long": { "1": 0, "2": 0, "3": 0, "4": 0, "5": 1, "6": 1 }
+    "1": {
+      "hull": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "2": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "3": {"hull": 0, "rigging": 0, "crew": 0, "guns": 1},
+        "4": {"hull": 1, "rigging": 0, "crew": 0, "guns": 1},
+        "5": {"hull": 1, "rigging": 0, "crew": 1, "guns": 0},
+        "6": {"hull": 1, "rigging": 1, "crew": 1, "guns": 0}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "2": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "3": {"hull": 0, "rigging": 1, "crew": 0, "guns": 0},
+        "4": {"hull": 0, "rigging": 0, "crew": 1, "guns": 0},
+        "5": {"hull": 1, "rigging": 1, "crew": 0, "guns": 0},
+        "6": {"hull": 0, "rigging": 1, "crew": 1, "guns": 1}
+      }
     },
-    "rigging": {
-      "short": { "1": 0, "2": 1, "3": 1, "4": 1, "5": 2, "6": 2 },
-      "medium": { "1": 0, "2": 0, "3": 1, "4": 1, "5": 1, "6": 2 },
-      "long": { "1": 0, "2": 0, "3": 0, "4": 1, "5": 1, "6": 1 }
-    }
-  },
-
-  "crew_casualties": {
-    "_comment": "Crew casualties per hull hit (separate D6 roll)",
-    "1": 0,
-    "2": 0,
-    "3": 0,
-    "4": 1,
-    "5": 1,
-    "6": 2
-  },
-
-  "gun_damage": {
-    "_comment": "Guns damaged per hull hit at short range only (D6 roll)",
-    "short_range": {
-      "1": 0,
-      "2": 0,
-      "3": 0,
-      "4": 0,
-      "5": 1,
-      "6": 1
-    }
-  },
-
-  "modifiers": {
-    "crew_quality": {
-      "description": "Modifier based on crew casualties",
-      "full_crew": 0,
-      "half_crew": -1,
-      "minimal_crew": -2
+    "2": {
+      "hull": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 1},
+        "2": {"hull": 1, "rigging": 0, "crew": 0, "guns": 0},
+        "3": {"hull": 1, "rigging": 0, "crew": 0, "guns": 1},
+        "4": {"hull": 1, "rigging": 0, "crew": 1, "guns": 0},
+        "5": {"hull": 1, "rigging": 1, "crew": 1, "guns": 0},
+        "6": {"hull": 2, "rigging": 0, "crew": 0, "guns": 1}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "2": {"hull": 0, "rigging": 1, "crew": 0, "guns": 0},
+        "3": {"hull": 0, "rigging": 1, "crew": 1, "guns": 0},
+        "4": {"hull": 0, "rigging": 1, "crew": 0, "guns": 1},
+        "5": {"hull": 0, "rigging": 1, "crew": 0, "guns": 1},
+        "6": {"hull": 1, "rigging": 2, "crew": 1, "guns": 0}
+      }
     },
-    "range": {
-      "description": "Range modifier already included in hit_table by range bracket"
+    "3": {
+      "hull": {
+        "1": {"hull": 0, "rigging": 0, "crew": 1, "guns": 1},
+        "2": {"hull": 1, "rigging": 0, "crew": 0, "guns": 0},
+        "3": {"hull": 1, "rigging": 0, "crew": 1, "guns": 1},
+        "4": {"hull": 2, "rigging": 1, "crew": 0, "guns": 0},
+        "5": {"hull": 2, "rigging": 0, "crew": 1, "guns": 0},
+        "6": {"hull": 2, "rigging": 0, "crew": 0, "guns": 2}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 0, "crew": 0, "guns": 0},
+        "2": {"hull": 0, "rigging": 1, "crew": 1, "guns": 0},
+        "3": {"hull": 0, "rigging": 1, "crew": 0, "guns": 1},
+        "4": {"hull": 0, "rigging": 2, "crew": 0, "guns": 0},
+        "5": {"hull": 0, "rigging": 2, "crew": 0, "guns": 1},
+        "6": {"hull": 1, "rigging": 2, "crew": 1, "guns": 0}
+      }
+    },
+    "4": {
+      "hull": {
+        "1": {"hull": 0, "rigging": 0, "crew": 1, "guns": 1},
+        "2": {"hull": 1, "rigging": 1, "crew": 0, "guns": 0},
+        "3": {"hull": 2, "rigging": 1, "crew": 0, "guns": 1},
+        "4": {"hull": 2, "rigging": 0, "crew": 1, "guns": 2},
+        "5": {"hull": 3, "rigging": 0, "crew": 1, "guns": 0},
+        "6": {"hull": 3, "rigging": 0, "crew": 0, "guns": 1}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 1, "crew": 0, "guns": 1},
+        "2": {"hull": 1, "rigging": 1, "crew": 0, "guns": 0},
+        "3": {"hull": 0, "rigging": 2, "crew": 1, "guns": 1},
+        "4": {"hull": 0, "rigging": 2, "crew": 0, "guns": 1},
+        "5": {"hull": 0, "rigging": 3, "crew": 1, "guns": 0},
+        "6": {"hull": 1, "rigging": 4, "crew": 1, "guns": 0}
+      }
+    },
+    "5": {
+      "hull": {
+        "1": {"hull": 1, "rigging": 0, "crew": 1, "guns": 1},
+        "2": {"hull": 2, "rigging": 1, "crew": 2, "guns": 0},
+        "3": {"hull": 2, "rigging": 0, "crew": 1, "guns": 1},
+        "4": {"hull": 2, "rigging": 0, "crew": 0, "guns": 2},
+        "5": {"hull": 3, "rigging": 1, "crew": 0, "guns": 1},
+        "6": {"hull": 3, "rigging": 0, "crew": 1, "guns": 1}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 1, "crew": 1, "guns": 0},
+        "2": {"hull": 0, "rigging": 2, "crew": 0, "guns": 1},
+        "3": {"hull": 1, "rigging": 3, "crew": 0, "guns": 0},
+        "4": {"hull": 0, "rigging": 3, "crew": 1, "guns": 1},
+        "5": {"hull": 1, "rigging": 4, "crew": 0, "guns": 0},
+        "6": {"hull": 1, "rigging": 4, "crew": 1, "guns": 1}
+      }
+    },
+    "6": {
+      "hull": {
+        "1": {"hull": 1, "rigging": 0, "crew": 2, "guns": 2},
+        "2": {"hull": 2, "rigging": 1, "crew": 2, "guns": 0},
+        "3": {"hull": 2, "rigging": 1, "crew": 0, "guns": 1},
+        "4": {"hull": 2, "rigging": 0, "crew": 0, "guns": 2},
+        "5": {"hull": 3, "rigging": 0, "crew": 1, "guns": 1},
+        "6": {"hull": 4, "rigging": 0, "crew": 1, "guns": 2}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 2, "crew": 1, "guns": 0},
+        "2": {"hull": 0, "rigging": 2, "crew": 1, "guns": 1},
+        "3": {"hull": 1, "rigging": 3, "crew": 0, "guns": 1},
+        "4": {"hull": 0, "rigging": 4, "crew": 0, "guns": 1},
+        "5": {"hull": 1, "rigging": 4, "crew": 0, "guns": 0},
+        "6": {"hull": 1, "rigging": 5, "crew": 1, "guns": 0}
+      }
+    },
+    "7": {
+      "hull": {
+        "1": {"hull": 2, "rigging": 0, "crew": 1, "guns": 1},
+        "2": {"hull": 2, "rigging": 1, "crew": 1, "guns": 0},
+        "3": {"hull": 3, "rigging": 0, "crew": 2, "guns": 2},
+        "4": {"hull": 3, "rigging": 0, "crew": 0, "guns": 2},
+        "5": {"hull": 4, "rigging": 0, "crew": 1, "guns": 2},
+        "6": {"hull": 4, "rigging": 1, "crew": 1, "guns": 2}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 2, "crew": 1, "guns": 0},
+        "2": {"hull": 0, "rigging": 3, "crew": 0, "guns": 1},
+        "3": {"hull": 1, "rigging": 3, "crew": 0, "guns": 1},
+        "4": {"hull": 1, "rigging": 4, "crew": 2, "guns": 0},
+        "5": {"hull": 0, "rigging": 5, "crew": 1, "guns": 2},
+        "6": {"hull": 2, "rigging": 5, "crew": 0, "guns": 1}
+      }
+    },
+    "8": {
+      "hull": {
+        "1": {"hull": 2, "rigging": 0, "crew": 2, "guns": 1},
+        "2": {"hull": 3, "rigging": 1, "crew": 1, "guns": 1},
+        "3": {"hull": 3, "rigging": 0, "crew": 2, "guns": 2},
+        "4": {"hull": 4, "rigging": 0, "crew": 1, "guns": 2},
+        "5": {"hull": 4, "rigging": 2, "crew": 0, "guns": 1},
+        "6": {"hull": 4, "rigging": 0, "crew": 2, "guns": 2}
+      },
+      "rigging": {
+        "1": {"hull": 0, "rigging": 3, "crew": 1, "guns": 2},
+        "2": {"hull": 1, "rigging": 3, "crew": 0, "guns": 0},
+        "3": {"hull": 2, "rigging": 4, "crew": 0, "guns": 1},
+        "4": {"hull": 0, "rigging": 4, "crew": 1, "guns": 1},
+        "5": {"hull": 0, "rigging": 5, "crew": 0, "guns": 1},
+        "6": {"hull": 1, "rigging": 6, "crew": 2, "guns": 0}
+      }
     }
   }
 }

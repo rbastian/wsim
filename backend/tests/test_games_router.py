@@ -9,7 +9,7 @@ from wsim_api.store import get_game_store
 from wsim_core.engine.collision import CollisionRecord
 from wsim_core.engine.combat import HitResult
 from wsim_core.engine.movement_executor import calculate_stern_from_bow
-from wsim_core.models.common import Facing, GamePhase, WindDirection
+from wsim_core.models.common import Facing, GamePhase, LoadState, WindDirection
 from wsim_core.models.hex import HexCoord
 
 from .engine.fixed_rng import FixedRNG
@@ -2287,66 +2287,129 @@ class TestUnfoulingDone:
 
 
 class TestBroadsideFireLog:
-    """The broadside_fire event gives the rolled losses, which land at the end of combat."""
+    """The broadside_fire event gives the Hit Table used and the hits it rolled."""
 
     @pytest.fixture
     def game_id(self) -> str:
         """A game in the combat phase with Vengeur in HMS Swift's left broadside arc."""
         return frigates_in_combat()
 
-    def fire(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        game_id: str,
-        aim: str,
-        hits: int,
-        crew_casualties: int = 0,
-        gun_damage: int = 0,
+    def fire_rolling(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str, roll: int, aim: str = "hull"
     ) -> dict:
-        stub_fire(monkeypatch, {"p1_frigate_1": (hits, crew_casualties, gun_damage)})
+        monkeypatch.setattr("wsim_api.routers.games.create_rng", lambda: FixedRNG([roll]))
         response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1", aim)
         assert response.status_code == 200, response.json()
         return response.json()["events"][0]
 
-    def test_hull_broadside_lists_rolled_hull_and_crew_at_end_of_combat(
+    def test_first_broadside_rolls_on_the_hit_table(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
     ) -> None:
-        event = self.fire(monkeypatch, game_id, "hull", hits=2, crew_casualties=2)
+        event = self.fire_rolling(monkeypatch, game_id, roll=4)
 
+        # 10 guns at range 2: base 2; Crack +1 and Initial broadside +1 give Table 4,
+        # whose hull roll of 4 is 2H-2G-C.
         assert event["summary"] == (
-            "HMS Swift fired L broadside at Vengeur (aimed at hull): "
-            "Hull -2, Crew -2 at end of combat"
+            "HMS Swift fired L broadside at Vengeur: 10 guns at range 2, "
+            "Table 4 (base 2, Crack +1, Initial broadside +1), rolled 4: "
+            "Hull -2, Crew -1, Guns -2"
         )
         metadata = event["metadata"]
         assert metadata["pending"] is True
         assert metadata["aim"] == "hull"
-        assert metadata["hits"] == 2
-        assert metadata["crew_casualties"] == 2
-        assert metadata["gun_damage"] == 0
-        for key in ("hull_lost", "rigging_lost", "crew_lost", "guns_lost", "target_state_after"):
+        assert {key: metadata[key] for key in HIT_RESULT_FIELDS} == {
+            "guns_firing": 10,
+            "range": 2,
+            "rake": False,
+            "initial": True,
+            "base_table": 2,
+            "shifts": [
+                {"label": "Crack", "value": 1},
+                {"label": "Initial broadside", "value": 1},
+            ],
+            "final_table": 4,
+            "die_roll": 4,
+            "hull_hits": 2,
+            "rigging_hits": 0,
+            "crew_hits": 1,
+            "gun_hits": 2,
+            "gun_broadside": "R",
+        }
+        for key in ("hits", "crew_casualties", "gun_damage", "range_bracket", "die_rolls"):
             assert key not in metadata
 
-    def test_rigging_broadside_lists_rolled_rigging(
+    def test_pending_broadside_stores_the_same_fields(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
     ) -> None:
-        event = self.fire(monkeypatch, game_id, "rigging", hits=3)
+        event = self.fire_rolling(monkeypatch, game_id, roll=4)
 
-        assert event["summary"].endswith("(aimed at rigging): Rigging -3 at end of combat")
+        game = get_game_store().get_game(game_id)
+        assert game is not None
+        stored = game.pending_broadsides[0].model_dump(mode="json")
+        assert {key: stored[key] for key in HIT_RESULT_FIELDS} == {
+            key: event["metadata"][key] for key in HIT_RESULT_FIELDS
+        }
 
-    def test_guns_are_listed_last(self, monkeypatch: pytest.MonkeyPatch, game_id: str) -> None:
-        event = self.fire(monkeypatch, game_id, "hull", hits=1, crew_casualties=1, gun_damage=2)
+    def test_broadside_is_initial_only_the_first_time_it_fires(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        assert self.fire_rolling(monkeypatch, game_id, roll=1)["metadata"]["initial"] is True
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        swift = game.ships["p1_frigate_1"]
+        assert (swift.fired_L, swift.fired_R) == (True, False)
+        swift.load_L = LoadState.ROUNDSHOT
+        store.update_game(game)
 
-        assert event["summary"].endswith(
-            "(aimed at hull): Hull -1, Crew -1, Guns -2 at end of combat"
+        assert self.fire_rolling(monkeypatch, game_id, roll=1)["metadata"]["initial"] is False
+
+    def test_miss_still_uses_up_the_initial_broadside(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        miss = stub_result(base_table=-1, final_table=None, die_roll=None, initial=True)
+        monkeypatch.setattr("wsim_api.routers.games.resolve_broadside_fire", lambda **_: miss)
+
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+
+        assert response.status_code == 200, response.json()
+        assert response.json()["events"][0]["summary"] == (
+            "HMS Swift fired L broadside at Vengeur: 10 guns at range 2, "
+            "Table -1 (base -1): automatic miss"
         )
+        assert response.json()["state"]["ships"]["p1_frigate_1"]["fired_L"] is True
 
-    def test_broadside_with_no_losses_says_no_damage(
+    def test_hull_aim_beyond_range_5_is_refused(self, game_id: str) -> None:
+        place_ship(game_id, "p2_frigate_1", (4, 10), Facing.N)
+
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1", "hull")
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Beyond range 5 a broadside may only fire at rigging"
+
+    def test_rigging_aim_beyond_range_5_is_accepted(
         self, monkeypatch: pytest.MonkeyPatch, game_id: str
     ) -> None:
-        event = self.fire(monkeypatch, game_id, "hull", hits=0)
+        place_ship(game_id, "p2_frigate_1", (4, 10), Facing.N)
 
-        assert event["summary"] == (
-            "HMS Swift fired L broadside at Vengeur (aimed at hull): no damage at end of combat"
+        event = self.fire_rolling(monkeypatch, game_id, roll=6, aim="rigging")
+
+        assert event["metadata"]["range"] == 6
+
+    def test_carronades_alone_cannot_fire_beyond_range_2(self, game_id: str) -> None:
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p1_frigate_1"].guns_L = 0
+        game.ships["p1_frigate_1"].carronades_L = 4
+        store.update_game(game)
+        place_ship(game_id, "p2_frigate_1", (7, 10), Facing.N)
+
+        response = fire(game_id, "p1_frigate_1", "L", "p2_frigate_1")
+
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "No guns can fire at range 3: carronades fire only at range 2 or less"
         )
 
     def test_damage_event_reports_losses_capped_at_what_the_target_had(
@@ -2357,8 +2420,8 @@ class TestBroadsideFireLog:
         assert game is not None
         game.ships["p2_frigate_1"].hull = 1
         store.update_game(game)
-        event = self.fire(monkeypatch, game_id, "hull", hits=3)
-        assert event["summary"].endswith("(aimed at hull): Hull -3 at end of combat")
+        stub_fire(monkeypatch, {"p1_frigate_1": (3, 0, 0)})
+        assert fire(game_id, "p1_frigate_1", "L", "p2_frigate_1").status_code == 200
 
         combat_done(game_id, "P1")
         events = combat_done(game_id, "P2").json()["events"]
@@ -2369,6 +2432,37 @@ class TestBroadsideFireLog:
         assert damage[0]["summary"] == (
             "Vengeur takes Hull -1 (from HMS Swift); Vengeur strikes her colours"
         )
+
+    def test_gun_hits_land_on_the_recorded_broadside(
+        self, monkeypatch: pytest.MonkeyPatch, game_id: str
+    ) -> None:
+        self.fire_rolling(monkeypatch, game_id, roll=4)
+
+        combat_done(game_id, "P1")
+        response = combat_done(game_id, "P2")
+
+        vengeur = response.json()["state"]["ships"]["p2_frigate_1"]
+        damage = response.json()["events"][0]
+        assert damage["summary"] == "Vengeur takes Hull -2, Crew -1, Guns -2 (from HMS Swift)"
+        assert (vengeur["guns_L"], vengeur["guns_R"]) == (10, 8)
+        assert vengeur["marines"] == 2
+
+
+HIT_RESULT_FIELDS = (
+    "guns_firing",
+    "range",
+    "rake",
+    "initial",
+    "base_table",
+    "shifts",
+    "final_table",
+    "die_roll",
+    "hull_hits",
+    "rigging_hits",
+    "crew_hits",
+    "gun_hits",
+    "gun_broadside",
+)
 
 
 def frigates_in_combat(scenario_id: str = "mvp_frigate_duel_v1") -> str:
@@ -2387,8 +2481,29 @@ def frigates_in_combat(scenario_id: str = "mvp_frigate_duel_v1") -> str:
     return game_id
 
 
+def stub_result(**updates: object) -> HitResult:
+    """A broadside that rolled 1 on Table 1 at range 2 with 10 guns, with the given updates."""
+    fields: dict = {
+        "guns_firing": 10,
+        "range": 2,
+        "rake": False,
+        "initial": False,
+        "base_table": 1,
+        "shifts": [],
+        "final_table": 1,
+        "die_roll": 1,
+        "hull_hits": 0,
+        "rigging_hits": 0,
+        "crew_hits": 0,
+        "gun_hits": 0,
+        "gun_broadside": "L",
+    }
+    fields.update(updates)
+    return HitResult(**fields)
+
+
 def stub_fire(monkeypatch: pytest.MonkeyPatch, rolls: dict[str, tuple[int, int, int]]) -> list:
-    """Make each ship's broadside roll the given (hits, crew casualties, gun damage).
+    """Make each ship's broadside roll the given (hull hits, crew hits, gun hits).
 
     Returns a list that records the firing ship as the roll saw it, one entry per fire.
     """
@@ -2397,10 +2512,8 @@ def stub_fire(monkeypatch: pytest.MonkeyPatch, rolls: dict[str, tuple[int, int, 
     def roll(**kwargs: object) -> HitResult:
         firing_ship = kwargs["firing_ship"]
         seen.append(firing_ship.model_copy())  # type: ignore[attr-defined]
-        hits, crew, guns = rolls[firing_ship.id]  # type: ignore[attr-defined]
-        return HitResult(
-            hits=hits, crew_casualties=crew, gun_damage=guns, range=2, range_bracket="short"
-        )
+        hull, crew, guns = rolls[firing_ship.id]  # type: ignore[attr-defined]
+        return stub_result(hull_hits=hull, crew_hits=crew, gun_hits=guns)
 
     monkeypatch.setattr("wsim_api.routers.games.resolve_broadside_fire", roll)
     return seen
@@ -2454,11 +2567,19 @@ class TestSimultaneousFire:
                 "broadside": "L",
                 "target_ship_id": "p2_frigate_1",
                 "aim": "hull",
-                "hits": 20,
-                "crew_casualties": 0,
-                "gun_damage": 0,
+                "guns_firing": 10,
                 "range": 2,
-                "range_bracket": "short",
+                "rake": False,
+                "initial": False,
+                "base_table": 1,
+                "shifts": [],
+                "final_table": 1,
+                "die_roll": 1,
+                "hull_hits": 20,
+                "rigging_hits": 0,
+                "crew_hits": 0,
+                "gun_hits": 0,
+                "gun_broadside": "L",
             }
         ]
 
