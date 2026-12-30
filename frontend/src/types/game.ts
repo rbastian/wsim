@@ -297,3 +297,14 @@ export interface BroadsideArcResponse {
   valid_targets: string[];
   closest_distance: number | null;
 }
+
+// The Hit Table a broadside would roll on, from the combat preview endpoint
+export interface CombatPreviewResponse {
+  range: number;
+  guns_firing: number;
+  rake: boolean;
+  initial: boolean;
+  base_table: number;
+  shifts: HitTableShift[];
+  final_table: number | null; // null: an automatic miss
+}

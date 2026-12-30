@@ -383,6 +383,19 @@ describe('API Client', () => {
       )
       expect(result).toEqual(mockResponse)
     })
+
+    it('should get a combat preview', async () => {
+      const mockResponse = { range: 3, guns_firing: 10, final_table: 2 }
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => mockResponse })
+
+      const result = await api.getCombatPreview('game-123', 2, 'ship-1', 'R', 'ship-2')
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'http://localhost:8000/games/game-123/turns/2/combat/preview?ship_id=ship-1&broadside=R&target_ship_id=ship-2',
+        expect.any(Object)
+      )
+      expect(result).toEqual(mockResponse)
+    })
   })
 
   describe('unfouling endpoints', () => {
