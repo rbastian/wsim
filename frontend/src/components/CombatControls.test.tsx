@@ -239,6 +239,17 @@ describe("CombatControls fire preview", () => {
     expect(container.querySelector("#combat-preview")).toBeNull();
   });
 
+  it("keeps the preview when the chosen target is clicked again", async () => {
+    renderControls([vengeur], arc([vengeur], [vengeur]));
+
+    const user = await selectTarget("Vengeur");
+    await screen.findByText(/^Range 3, 10 guns/);
+    await user.click(screen.getByRole("button", { name: /^Target Vengeur,/ }));
+
+    expect(mockedApi.getCombatPreview).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/^Range 3, 10 guns/)).toBeInTheDocument();
+  });
+
   it("does not ask again when a poll brings a new game", async () => {
     const arcData = arc([vengeur], [vengeur]);
     const { rerender } = render(controls(combatGame([vengeur]), arcData));

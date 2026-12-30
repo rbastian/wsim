@@ -69,10 +69,8 @@ export function CombatControls({
   const [selectedAim, setSelectedAim] = useState<AimPoint>("hull");
   const [firing, setFiring] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The preview of the broadside and target it was asked for
-  const [preview, setPreview] = useState<{ key: string; data: CombatPreviewResponse } | null>(
-    null
-  );
+  // The preview of the chosen broadside and target
+  const [preview, setPreview] = useState<CombatPreviewResponse | null>(null);
   // Counts preview requests; a response whose number is no longer current is dropped
   const previewRequestRef = useRef(0);
 
@@ -105,20 +103,18 @@ export function CombatControls({
   }, [selectedTarget, onTargetSelected]);
 
   // Fetch the preview when a broadside and target are chosen; a poll does not fetch it again
-  const previewKey =
-    selectedBroadside && selectedTarget ? `${ship.id}:${selectedBroadside}:${selectedTarget}` : null;
   useEffect(() => {
     const requestId = ++previewRequestRef.current;
+    // The old preview must not show while a new one loads or after it fails
+    setPreview(null);
     if (!selectedBroadside || !selectedTarget) return;
-    const key = `${ship.id}:${selectedBroadside}:${selectedTarget}`;
     api
       .getCombatPreview(game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget)
       .then((data) => {
-        if (requestId === previewRequestRef.current) setPreview({ key, data });
+        if (requestId === previewRequestRef.current) setPreview(data);
       })
       .catch((err) => console.error("Failed to fetch combat preview:", err));
   }, [game.id, game.turn_number, ship.id, selectedBroadside, selectedTarget]);
-  const shownPreview = preview && preview.key === previewKey ? preview.data : null;
 
   const handleBroadsideSelect = (broadside: Broadside) => {
     if (!isBroadsideLoaded(ship, broadside)) return;
@@ -221,8 +217,6 @@ export function CombatControls({
 
   const handleTargetSelect = (targetId: string, distance: number) => {
     setSelectedTarget(targetId);
-    // A new choice asks for a new preview; the old one must not show while it loads or fails
-    setPreview(null);
     if (distance > HULL_MAX_RANGE) setSelectedAim("rigging");
   };
 
@@ -666,13 +660,13 @@ export function CombatControls({
       )}
 
       {/* What the broadside will roll on */}
-      {shownPreview && (
+      {preview && (
         <p
           id="combat-preview"
           aria-live="polite"
           style={{ margin: "12px 0 0 0", fontSize: "13px", color: "#2c1810", fontWeight: 600 }}
         >
-          {previewText(shownPreview)}
+          {previewText(preview)}
         </p>
       )}
 
