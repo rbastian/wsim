@@ -2600,6 +2600,7 @@ class TestCombatPreview:
 
         assert response.status_code == 400
 
+
 HIT_RESULT_FIELDS = (
     "guns_firing",
     "range",
