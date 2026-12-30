@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from .common import AimPoint, Broadside, GamePhase, WindDirection
+from .common import AimPoint, Broadside, GamePhase, Nationality, Side, WindDirection
 from .events import EventLogEntry
 from .orders import TurnOrders
 from .ship import Ship
@@ -53,6 +53,11 @@ class Game(BaseModel):
     map_width: int = Field(ge=1, description="Map width in hexes")
     map_height: int = Field(ge=1, description="Map height in hexes")
     wind_direction: WindDirection = Field(description="Current wind direction")
+
+    # Sides
+    nationalities: dict[Side, Nationality] = Field(
+        default_factory=dict, description="Nation whose colours each side flies, if any"
+    )
 
     # Ships
     ships: dict[str, Ship] = Field(description="All ships indexed by ship_id")

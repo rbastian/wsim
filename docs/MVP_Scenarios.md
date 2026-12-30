@@ -23,6 +23,7 @@ They are designed to progressively exercise MVP systems:
   "wind": { "direction": "SW" },
   "turn_limit": 20,
   "victory": { "type": "first_struck" },
+  "sides": { "P1": { "nationality": "british" }, "P2": { "nationality": "french" } },
   "ships": [
     {
       "id": "p1_frigate_1",
@@ -41,7 +42,7 @@ They are designed to progressively exercise MVP systems:
     {
       "id": "p2_frigate_1",
       "side": "P2",
-      "name": "FS Vengeur",
+      "name": "Vengeur",
       "battle_sail_speed": 4,
       "start": { "bow": [21, 18], "facing": "N" },
       "guns": { "L": 10, "R": 10 },
@@ -73,11 +74,12 @@ They are designed to progressively exercise MVP systems:
   "wind": { "direction": "N" },
   "turn_limit": 12,
   "victory": { "type": "score_after_turns", "metric": "remaining_hull" },
+  "sides": { "P1": { "nationality": "british" }, "P2": { "nationality": "french" } },
   "ships": [
     {
       "id": "p1_sloop_1",
       "side": "P1",
-      "name": "P1 Sloop A",
+      "name": "HMS Lark",
       "battle_sail_speed": 3,
       "start": { "bow": [6, 6], "facing": "SE" },
       "guns": { "L": 6, "R": 6 },
@@ -91,7 +93,7 @@ They are designed to progressively exercise MVP systems:
     {
       "id": "p1_sloop_2",
       "side": "P1",
-      "name": "P1 Sloop B",
+      "name": "HMS Wren",
       "battle_sail_speed": 3,
       "start": { "bow": [6, 8], "facing": "SE" },
       "guns": { "L": 6, "R": 6 },
@@ -105,7 +107,7 @@ They are designed to progressively exercise MVP systems:
     {
       "id": "p2_sloop_1",
       "side": "P2",
-      "name": "P2 Sloop A",
+      "name": "Alouette",
       "battle_sail_speed": 3,
       "start": { "bow": [11, 7], "facing": "SW" },
       "guns": { "L": 6, "R": 6 },
@@ -119,7 +121,7 @@ They are designed to progressively exercise MVP systems:
     {
       "id": "p2_sloop_2",
       "side": "P2",
-      "name": "P2 Sloop B",
+      "name": "Fauvette",
       "battle_sail_speed": 3,
       "start": { "bow": [11, 9], "facing": "SW" },
       "guns": { "L": 6, "R": 6 },
@@ -153,6 +155,7 @@ They are designed to progressively exercise MVP systems:
   "wind": { "direction": "N" },
   "turn_limit": 18,
   "victory": { "type": "first_side_struck_two_ships" },
+  "sides": { "P1": { "nationality": "british" }, "P2": { "nationality": "french" } },
   "ships": [
     {
       "id": "p1_frigate_1",
@@ -185,7 +188,7 @@ They are designed to progressively exercise MVP systems:
     {
       "id": "p2_frigate_1",
       "side": "P2",
-      "name": "FS Tempete",
+      "name": "Tempete",
       "battle_sail_speed": 4,
       "start": { "bow": [21, 7], "facing": "SW" },
       "guns": { "L": 10, "R": 10 },
@@ -199,7 +202,7 @@ They are designed to progressively exercise MVP systems:
     {
       "id": "p2_brig_1",
       "side": "P2",
-      "name": "FS Mouche",
+      "name": "Mouche",
       "battle_sail_speed": 3,
       "start": { "bow": [21, 11], "facing": "SW" },
       "guns": { "L": 7, "R": 7 },

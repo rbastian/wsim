@@ -6,6 +6,7 @@
   "wind": { "direction": "SW" },
   "turn_limit": 20,
   "victory": { "type": "first_struck" },
+  "sides": { "P1": { "nationality": "british" }, "P2": { "nationality": "french" } },
   "ships": [
     {
       "id": "p1_frigate_1",
@@ -24,7 +25,7 @@
     {
       "id": "p2_frigate_1",
       "side": "P2",
-      "name": "FS Vengeur",
+      "name": "Vengeur",
       "battle_sail_speed": 4,
       "start": { "bow": [21, 18], "facing": "N" },
       "guns": { "L": 10, "R": 10 },

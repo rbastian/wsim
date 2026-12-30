@@ -431,12 +431,15 @@ def apply_pending_broadsides(
         firing_ship_ids = list(dict.fromkeys(s.firing_ship_id for s in shots))
         firer_names = ", ".join(ships[ship_id].name for ship_id in firing_ship_ids)
         loss_text = format_losses(hull_lost, rigging_lost, crew_lost, guns_lost)
+        summary = f"{target.name} takes {loss_text} (from {firer_names})"
+        if target.struck and not before.struck:
+            summary += f"; {target.name} strikes her colours"
         events.append(
             EventLogEntry(
                 turn_number=turn,
                 phase=GamePhase.COMBAT,
                 event_type="damage_applied",
-                summary=f"{target.name} takes {loss_text} (from {firer_names})",
+                summary=summary,
                 metadata={
                     "target_ship_id": target.id,
                     "target_ship_name": target.name,

@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from .common import Facing, LoadState, Side, WindDirection
+from .common import Facing, LoadState, Nationality, Side, WindDirection
 
 
 class MapConfig(BaseModel):
@@ -23,6 +23,12 @@ class VictoryConfig(BaseModel):
 
     type: str = Field(description="Victory condition type")
     metric: str | None = Field(default=None, description="Optional metric for scoring")
+
+
+class SideConfig(BaseModel):
+    """One side's configuration."""
+
+    nationality: Nationality = Field(description="Nation whose colours the side flies")
 
 
 class ShipStartPosition(BaseModel):
@@ -85,6 +91,9 @@ class Scenario(BaseModel):
     wind: WindConfig = Field(description="Wind configuration")
     turn_limit: int | None = Field(default=None, description="Maximum turns (None = unlimited)")
     victory: VictoryConfig = Field(description="Victory conditions")
+    sides: dict[Side, SideConfig] = Field(
+        default_factory=dict, description="Each side's configuration (missing = no nationality)"
+    )
     ships: list[ScenarioShip] = Field(description="Ship definitions")
 
     def validate_ship_ids_unique(self) -> None:

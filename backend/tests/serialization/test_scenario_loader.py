@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from wsim_core.engine.movement_executor import calculate_stern_from_bow, turn_left, turn_right
-from wsim_core.models.common import Facing, LoadState, Side, WindDirection
+from wsim_core.models.common import Facing, LoadState, Nationality, Side, WindDirection
 from wsim_core.models.hex import HexCoord
 from wsim_core.serialization.scenario_loader import (
     ScenarioLoadError,
@@ -58,6 +58,9 @@ def test_load_valid_scenario_from_dict():
     assert scenario.turn_limit == 10
     assert len(scenario.ships) == 1
     assert scenario.ships[0].id == "ship1"
+    # A scenario without sides loads with no nationality
+    assert scenario.sides == {}
+    assert initialize_game_from_scenario(scenario, "g").nationalities == {}
 
 
 def test_load_scenario_with_optional_fields():
@@ -679,3 +682,51 @@ def test_scenarios_start_every_ship_in_attitude_a(file_name, wind, facings):
     attitude_a = {turn_left(turn_left(from_wind)), turn_right(turn_right(from_wind))}
     for ship in scenario.ships:
         assert ship.start.facing in attitude_a, ship.id
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    [
+        "mvp_frigate_duel_v1.json",
+        "mvp_two_ship_line_battle_v1.json",
+        "mvp_crossing_paths_v1.json",
+    ],
+)
+def test_scenarios_set_british_against_french(file_name):
+    """Each scenario has P1 fly British colours and P2 French, and the game keeps them."""
+    scenario = load_scenario_from_file(SCENARIOS_DIR / file_name)
+
+    game = initialize_game_from_scenario(scenario, "test_game")
+
+    assert game.nationalities == {Side.P1: Nationality.BRITISH, Side.P2: Nationality.FRENCH}
+
+
+@pytest.mark.parametrize(
+    ("file_name", "names"),
+    [
+        ("mvp_frigate_duel_v1.json", ["HMS Swift", "Vengeur"]),
+        ("mvp_two_ship_line_battle_v1.json", ["HMS Arrow", "HMS Kite", "Tempete", "Mouche"]),
+        ("mvp_crossing_paths_v1.json", ["HMS Lark", "HMS Wren", "Alouette", "Fauvette"]),
+    ],
+)
+def test_scenario_ship_names(file_name, names):
+    """British ships keep the HMS prefix; French ships carry no prefix."""
+    scenario = load_scenario_from_file(SCENARIOS_DIR / file_name)
+
+    assert [ship.name for ship in scenario.ships] == names
+
+
+def test_load_scenario_rejects_unknown_nationality():
+    with pytest.raises(ScenarioLoadError):
+        load_scenario_from_dict(
+            {
+                "id": "s",
+                "name": "S",
+                "description": "",
+                "map": {"width": 5, "height": 5},
+                "wind": {"direction": "N"},
+                "victory": {"type": "first_struck"},
+                "sides": {"P1": {"nationality": "spanish"}},
+                "ships": [],
+            }
+        )

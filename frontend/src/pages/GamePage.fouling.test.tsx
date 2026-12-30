@@ -10,10 +10,10 @@ vi.mock("../api/client");
 const mockedApi = vi.mocked(api);
 
 const SWIFT = "HMS Swift";
-const VENGEUR = "FS Vengeur";
+const VENGEUR = "Vengeur";
 const BRAVE = "FS Brave";
 
-// Turn 2, HMS Swift and FS Vengeur fouled on turn 1
+// Turn 2, HMS Swift and Vengeur fouled on turn 1
 function fouledGame(overrides: Partial<Game> = {}): Game {
   const game = makeGame({ turn_number: 2, ...overrides });
   game.ships.p1_frigate.fouled = true;
@@ -23,7 +23,7 @@ function fouledGame(overrides: Partial<Game> = {}): Game {
   return game;
 }
 
-// HMS Swift fouled with both FS Vengeur and FS Brave; the scenario lists Vengeur before Brave
+// HMS Swift fouled with both Vengeur and FS Brave; the scenario lists Vengeur before Brave
 function threeShipGame(overrides: Partial<Game> = {}): Game {
   const base = fouledGame(overrides);
   const brave = makeShip({
@@ -279,7 +279,7 @@ describe("GamePage unfouling phase", () => {
   });
 
   it("shows the last result for a pair from the event log", async () => {
-    const result = "HMS Swift tries to unfoul from FS Vengeur: rolled 2 and 3, total 5: the ships stay fouled.";
+    const result = "HMS Swift tries to unfoul from Vengeur: rolled 2 and 3, total 5: the ships stay fouled.";
     const game = fouledGame({
       phase: "unfouling",
       event_log: [
@@ -326,7 +326,7 @@ describe("GamePage unfouling phase", () => {
 
   it("announces an attempt's summary in the polite live region", async () => {
     const user = userEvent.setup();
-    const summary = "HMS Swift tries to unfoul from FS Vengeur: rolled 6 and 5, total 11: the ships unfoul!";
+    const summary = "HMS Swift tries to unfoul from Vengeur: rolled 6 and 5, total 11: the ships unfoul!";
     const game = fouledGame({ phase: "unfouling" });
     const attemptEvent = makeEvent({
       turn_number: 2,
@@ -339,7 +339,7 @@ describe("GamePage unfouling phase", () => {
       turn_number: 2,
       phase: "unfouling",
       event_type: "unfouled",
-      summary: "HMS Swift and FS Vengeur are no longer fouled",
+      summary: "HMS Swift and Vengeur are no longer fouled",
     });
     const after: Game = {
       ...makeGame({ turn_number: 2, revision: 1 }),

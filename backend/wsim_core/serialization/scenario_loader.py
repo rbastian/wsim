@@ -140,6 +140,7 @@ def initialize_game_from_scenario(scenario: Scenario, game_id: str) -> Game:
         map_width=scenario.map.width,
         map_height=scenario.map.height,
         wind_direction=scenario.wind.direction,
+        nationalities={side: config.nationality for side, config in scenario.sides.items()},
         ships=ships,
         turn_limit=scenario.turn_limit,
         victory_condition=scenario.victory.type,

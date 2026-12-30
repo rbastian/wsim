@@ -55,7 +55,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
   const p1 = makeShip();
   const p2 = makeShip({
     id: "p2_frigate",
-    name: "FS Vengeur",
+    name: "Vengeur",
     side: "P2",
     bow_hex: { col: 5, row: 3 },
     stern_hex: { col: 5, row: 2 },
