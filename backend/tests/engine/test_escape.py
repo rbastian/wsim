@@ -235,6 +235,24 @@ def test_draw_when_one_side_struck_and_the_other_escaped():
     assert result.reason == "No ships remain in the battle: a draw"
 
 
+@pytest.mark.parametrize(
+    "victory_condition", ["first_struck", "score_after_turns", "first_side_struck_two_ships"]
+)
+def test_draw_when_both_sides_struck_with_no_escape_before_the_turn_limit(victory_condition):
+    # Turn 3 of 20: nobody is left in the battle, so the game ends as a draw.
+    game = make_game(victory_condition)
+    game.ships["p1"].struck = True
+    game.ships["p1"].hull = 0
+    game.ships["p2"].struck = True
+    game.ships["p2"].hull = 0
+
+    result = check_victory_condition(game)
+
+    assert result.game_ended
+    assert result.winner is None
+    assert result.reason == "No ships remain in the battle: a draw"
+
+
 def test_first_struck_still_decides_when_the_enemy_is_in_the_battle():
     # P1's other ship escaped earlier; P1's last ship strikes while P2 is in the battle.
     ships = [

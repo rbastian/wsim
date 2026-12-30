@@ -809,6 +809,21 @@ class TestGetBroadsideArc:
         assert data["valid_targets"] == ["p2_frigate_1"]
         assert data["raking_targets"] == (["p2_frigate_1"] if raked else [])
 
+    def test_arc_omits_an_escaped_ship(self) -> None:
+        game_id = frigates_in_combat()
+        place_ship(game_id, "p2_frigate_1", (8, 10), Facing.N)
+        store = get_game_store()
+        game = store.get_game(game_id)
+        assert game is not None
+        game.ships["p2_frigate_1"].escaped = True
+        store.update_game(game)
+
+        data = client.get(f"/games/{game_id}/ships/p1_frigate_1/broadside/L/arc").json()
+
+        assert data["ships_in_arc"] == []
+        assert data["valid_targets"] == []
+        assert data["closest_distance"] is None
+
     def test_get_broadside_arc_game_not_found(self) -> None:
         """Test getting broadside arc for non-existent game."""
         response = client.get(
@@ -2891,7 +2906,7 @@ class TestSimultaneousFire:
         state = response.json()["state"]
         assert state["game_ended"] is True
         assert state["winner"] is None
-        assert response.json()["events"][-1]["summary"] == "Both sides struck: a draw"
+        assert response.json()["events"][-1]["summary"] == "No ships remain in the battle: a draw"
         assert all("Side." not in e["summary"] for e in state["event_log"])
 
     def test_both_sides_losing_two_ships_in_one_phase_is_a_draw(
@@ -2909,7 +2924,8 @@ class TestSimultaneousFire:
         state = response.json()["state"]
         assert state["game_ended"] is True
         assert state["winner"] is None
-        assert response.json()["events"][-1]["summary"] == "Both sides lost two ships: draw"
+        # Every ship has struck, so no ship remains in the battle
+        assert response.json()["events"][-1]["summary"] == "No ships remain in the battle: a draw"
 
     def test_fire_after_side_is_done_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         game_id = frigates_in_combat()

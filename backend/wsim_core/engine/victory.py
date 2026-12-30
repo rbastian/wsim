@@ -159,9 +159,8 @@ def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
 
 
 def _no_ships_remain(game: Game) -> VictoryResult:
-    """A draw when a ship has escaped and neither side has a ship left in the battle."""
-    ships = game.ships.values()
-    if any(ship.escaped for ship in ships) and not any(ship.in_battle for ship in ships):
+    """A draw when neither side has a ship left in the battle, however they left."""
+    if not any(ship.in_battle for ship in game.ships.values()):
         return VictoryResult(
             game_ended=True, winner=None, reason="No ships remain in the battle: a draw"
         )
@@ -187,13 +186,14 @@ def _side_left_battle(game: Game) -> VictoryResult:
 def check_left_battle(game: Game) -> VictoryResult:
     """Check the outcomes of ships leaving the battle, as after movement.
 
-    If neither side has a ship left in the battle and a ship escaped, it is a
-    draw. If one side has no ship left in the battle and one of its ships
-    escaped, the other side holds the field and wins.
+    Only an escape ends the game here: if a ship escaped and neither side has a
+    ship left in the battle, it is a draw. If one side has no ship left in the
+    battle and one of its ships escaped, the other side holds the field and wins.
     """
-    result = _no_ships_remain(game)
-    if result.game_ended:
-        return result
+    if any(ship.escaped for ship in game.ships.values()):
+        result = _no_ships_remain(game)
+        if result.game_ended:
+            return result
     return _side_left_battle(game)
 
 

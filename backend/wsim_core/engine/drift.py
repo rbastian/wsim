@@ -184,10 +184,11 @@ def apply_drift(
             continue
         escaping.extend(members)
 
+    # A unit escapes whole, so clearing its fouling links leaves no link dangling
     for ship_id in escaping:
         ship = ships[ship_id]
         updated_ships[ship_id] = ship.model_copy(
-            update={"escaped": True, "turns_without_bow_advance": 0}
+            update={"escaped": True, "fouled_with": {}, "turns_without_bow_advance": 0}
         )
         events.append(
             EventLogEntry(

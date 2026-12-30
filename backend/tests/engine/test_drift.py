@@ -7,6 +7,7 @@ from wsim_core.engine.drift import (
     get_downwind_direction,
     update_drift_tracking,
 )
+from wsim_core.engine.fouling import fouled_groups
 from wsim_core.engine.movement_executor import calculate_stern_from_bow, get_adjacent_hex
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
@@ -548,6 +549,24 @@ def test_fouled_group_drifting_off_the_map_escapes_together():
     for ship_id in ("a", "b"):
         assert updated[ship_id].escaped
         assert updated[ship_id].bow_hex == ships[ship_id].bow_hex
+
+
+def test_escaped_group_drops_its_fouling_and_a_pair_left_on_the_map_keeps_it():
+    # a and b drift off a 12-column map; c and d stay fouled on it and do not drift yet.
+    ships = fouled_pair() | {
+        "c": fouled_ship("c", (3, 10), {"d": 1}, counter=0),
+        "d": fouled_ship("d", (5, 10), {"c": 1}, counter=0),
+    }
+
+    updated, _ = apply_drift(ships, WindDirection.SW, 12, 20, 3)
+
+    for ship_id in ("a", "b"):
+        assert updated[ship_id].escaped
+        assert updated[ship_id].fouled_with == {}
+        assert not updated[ship_id].fouled
+    assert updated["c"].fouled_with == {"d": 1}
+    assert updated["d"].fouled_with == {"c": 1}
+    assert fouled_groups(updated) == [{"c", "d"}]
 
 
 def test_escaped_ship_does_not_drift_and_frees_its_hexes():

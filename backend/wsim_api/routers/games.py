@@ -1105,8 +1105,8 @@ async def get_broadside_arc_info(
         (hex_coord.col, hex_coord.row) for hex_coord in arc_hexes_set
     ]
 
-    # Get ships in arc
-    all_ships = list(game.ships.values())
+    # Get ships in arc; an escaped ship has left the battle and is not in any arc
+    all_ships = [other for other in game.ships.values() if not other.escaped]
     ships_in_arc_info = get_ships_in_arc(
         ship,
         all_ships,

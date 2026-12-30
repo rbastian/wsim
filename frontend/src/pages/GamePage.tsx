@@ -321,6 +321,14 @@ export function GamePage() {
       urgent.push([outcome, ...gameEndReasons(updatedGame)].join(" "));
     }
 
+    // A selected ship that leaves the battle drops its selection, panel, arc and target,
+    // so no control can act on it
+    if (selectedShipId && updatedGame.ships[selectedShipId]?.escaped) {
+      handleClearArc();
+      setSelectedShipId(null);
+      setIsPanelOpen(false);
+    }
+
     if (urgent.length > 0) {
       announceAlert(urgent.join(" "), "assertive");
     }
