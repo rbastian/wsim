@@ -13,7 +13,12 @@ from ..models.common import Facing, WindDirection
 from ..models.hex import HexCoord
 from ..models.ship import Ship
 from .collision import CollisionRecord, detect_hex_occupancy, resolve_step_collisions
-from .movement_parser import MovementActionType, MovementParseError, ParsedMovement
+from .movement_parser import (
+    MovementActionType,
+    MovementParseError,
+    ParsedMovement,
+    parse_movement,
+)
 from .rng import RNG, create_rng
 
 
@@ -36,6 +41,10 @@ class MovementExecutionResult(BaseModel):
     executed_movements: dict[str, str] = Field(
         default_factory=dict,
         description="Map of ship_id to the steps it kept, in movement notation",
+    )
+    escaped_ship_ids: list[str] = Field(
+        default_factory=list,
+        description="Ships that sailed off the map this turn, in the order they left",
     )
 
 
@@ -202,6 +211,10 @@ def execute_ship_forward_movement(
 ) -> Ship:
     """Execute forward movement for a ship.
 
+    A step whose bow would leave the map takes the ship off the map: it is
+    marked escaped, keeps its last bow and stern on the map, and takes no
+    further steps.
+
     Args:
         ship: The ship to move
         distance: Number of hexes to move forward
@@ -209,10 +222,7 @@ def execute_ship_forward_movement(
         map_height: Map height for bounds checking
 
     Returns:
-        Updated ship with new position
-
-    Raises:
-        MovementExecutionError: If movement would go out of bounds
+        Updated ship with new position, escaped if it sailed off the map
     """
     if distance <= 0:
         return ship
@@ -222,10 +232,12 @@ def execute_ship_forward_movement(
     for _ in range(distance):
         next_bow = get_adjacent_hex_on_map(new_bow, ship.facing, map_width, map_height)
         if next_bow is None:
-            raise MovementExecutionError(
-                f"Ship {ship.name} movement would go out of bounds: "
-                f"step {ship.facing.value} from ({new_bow.col}, {new_bow.row}), "
-                f"map size ({map_width}, {map_height})"
+            return ship.model_copy(
+                update={
+                    "bow_hex": new_bow,
+                    "stern_hex": calculate_stern_from_bow(new_bow, ship.facing),
+                    "escaped": True,
+                }
             )
         new_bow = next_bow
 
@@ -233,6 +245,41 @@ def execute_ship_forward_movement(
     new_stern = calculate_stern_from_bow(new_bow, ship.facing)
 
     return ship.model_copy(update={"bow_hex": new_bow, "stern_hex": new_stern})
+
+
+def cut_at_map_exit(
+    parsed: ParsedMovement, ship: Ship, map_width: int, map_height: int
+) -> tuple[ParsedMovement, bool]:
+    """Walk an order against the map edges and cut it at the step that leaves the map.
+
+    A forward step whose bow would leave the map takes the ship off the map, so
+    the steps after it are dropped. Other ships are not considered: a collision
+    can only stop a ship before it reaches the exit step.
+
+    Returns:
+        The order up to and including the exit step (the order itself when it
+        stays on the map), and whether the ship sails off the map.
+
+    Raises:
+        MovementExecutionError: If a turn before the exit would swing the stern
+            off the map
+    """
+    steps = _expand_steps(parsed)
+    bow, facing = ship.bow_hex, ship.facing
+    for taken, step in enumerate(steps, start=1):
+        if step == MovementActionType.MOVE_FORWARD:
+            next_bow = get_adjacent_hex_on_map(bow, facing, map_width, map_height)
+            if next_bow is None:
+                kept = steps[:taken]
+                return parse_movement(_steps_to_notation(kept)), True
+            bow = next_bow
+        else:
+            facing = turn_left(facing) if step == MovementActionType.TURN_LEFT else turn_right(facing)
+            if get_adjacent_hex_on_map(bow, opposite_facing(facing), map_width, map_height) is None:
+                raise MovementExecutionError(
+                    f"{ship.name}: a turn here would swing the stern off the map"
+                )
+    return parsed, False
 
 
 def _expand_steps(parsed_movement: ParsedMovement) -> list[MovementActionType]:
@@ -296,6 +343,10 @@ def execute_simultaneous_movement(
     every ship in a collision takes no further steps this turn. Map edges and the
     movement allowance are checked only for steps a ship takes.
 
+    A forward step whose bow would leave the map ends that ship's move: it is
+    marked escaped, its later steps are dropped (see cut_at_map_exit), and its
+    hexes are free from that step on. Escaped ships take no part in movement.
+
     When wind_direction is given, every plan is checked against the wind
     attitude rules before any step, and that check replaces the per-step
     battle sail speed check.
@@ -313,8 +364,9 @@ def execute_simultaneous_movement(
         Tuple of (updated ships dict, execution result)
 
     Raises:
-        MovementExecutionError: If any ship's movement is invalid, or two ships
-            share a hex before movement starts
+        MovementExecutionError: If any ship's movement is invalid (a turn that
+            would swing the stern off the map among them), or two ships share a
+            hex before movement starts
     """
     for ship_id in movements:
         if ship_id not in ships:
@@ -325,24 +377,31 @@ def execute_simultaneous_movement(
             names = " and ".join(ships[ship_id].name for ship_id in sorted(ship_ids))
             raise MovementExecutionError(f"Ships {names} share a hex before movement")
 
-    if wind_direction is not None:
-        # Imported here because wind.py imports this module's turn helpers.
-        from .wind import validate_movement_against_wind
+    # Imported here because wind.py imports this module's turn helpers.
+    from .wind import validate_movement_against_wind
 
-        for ship_id, parsed in movements.items():
+    plans: dict[str, list[MovementActionType]] = {}
+    for ship_id, parsed in movements.items():
+        ship = ships[ship_id]
+        if ship.escaped:
+            plans[ship_id] = []
+            continue
+        kept, _ = cut_at_map_exit(parsed, ship, map_width, map_height)
+        if wind_direction is not None:
             try:
-                validate_movement_against_wind(parsed, ships[ship_id], wind_direction)
+                validate_movement_against_wind(kept, ship, wind_direction)
             except MovementParseError as e:
                 raise MovementExecutionError(str(e)) from e
+        plans[ship_id] = _expand_steps(kept)
 
     if rng is None:
         rng = create_rng()
 
-    plans = {ship_id: _expand_steps(parsed) for ship_id, parsed in movements.items()}
     kept_steps: dict[str, list[MovementActionType]] = {ship_id: [] for ship_id in movements}
     hexes_moved = dict.fromkeys(movements, 0)
     stopped: set[str] = set()
     collisions: list[CollisionRecord] = []
+    escaped_ship_ids: list[str] = []
     current = {ship_id: ship.model_copy(deep=True) for ship_id, ship in ships.items()}
 
     for step in count(1):
@@ -365,11 +424,15 @@ def execute_simultaneous_movement(
                 check_speed=wind_direction is None,
             )
         turning = {s for s, action in movers.items() if action != MovementActionType.MOVE_FORWARD}
+        # An escaping ship occupies no hex, so it frees its hexes at this step.
+        escaping = [ship_id for ship_id in movers if after[ship_id].escaped]
         current, records = resolve_step_collisions(step, current, after, turning, rng)
 
         collisions.extend(records)
+        escaped_ship_ids.extend(escaping)
         reverted = {ship_id for record in records for ship_id in record.reverted_ship_ids}
         stopped.update(ship_id for record in records for ship_id in record.ship_ids)
+        stopped.update(escaping)
         for ship_id, action in movers.items():
             if ship_id not in reverted:
                 kept_steps[ship_id].append(action)
@@ -383,6 +446,7 @@ def execute_simultaneous_movement(
         executed_movements={
             ship_id: _steps_to_notation(kept) for ship_id, kept in kept_steps.items()
         },
+        escaped_ship_ids=escaped_ship_ids,
     )
 
     return current, result

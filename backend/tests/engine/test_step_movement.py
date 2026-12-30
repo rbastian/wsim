@@ -306,10 +306,11 @@ def test_step_cancelled_by_collision_is_not_checked_against_map_edge():
     assert updated["a"].bow_hex == HexCoord(col=10, row=0)
 
 
-def test_out_of_bounds_error_names_the_ship():
+def test_forward_step_off_the_map_escapes():
     a = make_ship("a", (10, 1), Facing.N)
-    with pytest.raises(MovementExecutionError, match="Name a.*out of bounds"):
-        run([a], {"a": "3"})
+    updated, result = run([a], {"a": "3"})
+    assert updated["a"].escaped
+    assert result.escaped_ship_ids == ["a"]
 
 
 def test_executed_movement_keeps_steps_taken_in_notation():

@@ -285,10 +285,12 @@ def test_execute_ship_forward_movement_zero_distance(sample_ship: Ship):
 
 
 def test_execute_ship_forward_movement_out_of_bounds_north(sample_ship: Ship):
-    """Test that movement out of bounds raises error."""
-    # Start at row 10, move 15 hexes north should go out of bounds (row < 0)
-    with pytest.raises(MovementExecutionError, match="out of bounds"):
-        execute_ship_forward_movement(sample_ship, 15, map_width=25, map_height=20)
+    """Movement off the north edge escapes at the last hex on the map."""
+    # Start at row 10, move 15 hexes north: the bow leaves the map after row 0
+    updated_ship = execute_ship_forward_movement(sample_ship, 15, map_width=25, map_height=20)
+    assert updated_ship.escaped
+    assert updated_ship.bow_hex == HexCoord(col=sample_ship.bow_hex.col, row=0)
+    assert updated_ship.stern_hex == calculate_stern_from_bow(updated_ship.bow_hex, Facing.N)
 
 
 def test_execute_ship_forward_movement_out_of_bounds_south():
@@ -310,8 +312,9 @@ def test_execute_ship_forward_movement_out_of_bounds_south():
         load_L=LoadState.ROUNDSHOT,
         load_R=LoadState.ROUNDSHOT,
     )
-    with pytest.raises(MovementExecutionError, match="out of bounds"):
-        execute_ship_forward_movement(ship, 10, map_width=25, map_height=20)
+    updated_ship = execute_ship_forward_movement(ship, 10, map_width=25, map_height=20)
+    assert updated_ship.escaped
+    assert updated_ship.bow_hex == HexCoord(col=10, row=19)
 
 
 # ============================================================================

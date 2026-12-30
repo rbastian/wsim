@@ -83,9 +83,12 @@ def apply_drift(
     Ships with turns_without_bow_advance >= 2 drift 1 hex downwind, keeping
     their facing. Ships fouled together (see fouled_groups) drift as one group:
     when any ship of the group is due, every ship of the group moves by the same
-    offset. A ship or group does not drift when any of its new hexes is off the
-    map, or is a hex another ship holds after movement or another drifting ship
-    enters; the group's own hexes never block it. A blocked ship or group keeps
+    offset. A ship or group whose drift would take any of its hexes off the map
+    escapes: it is marked escaped where it is and leaves the battle, with a
+    ship_escaped event. Escaped ships do not drift. A ship or group does not
+    drift when any of its new hexes is a hex another ship holds after movement
+    or another drifting ship enters; the group's own hexes never block it, and
+    an escaping ship's hexes are free. A blocked ship or group keeps
     its counters, so it tries again next turn. A ship or group that drifts
     resets its counters to 0.
 
@@ -144,11 +147,15 @@ def apply_drift(
             units.append([s for s in ships if s in unit])
 
     # Work out where every drifting unit would go before moving any of them.
+    # A unit whose drift would take any of its hexes off the map escapes instead.
     targets: dict[str, tuple[HexCoord, HexCoord]] = {}
     drifting_units: list[list[str]] = []
+    escaping: list[str] = []
     for members in units:
-        if newly_fouled & set(members) or all(
-            ships[s].turns_without_bow_advance < 2 for s in members
+        if (
+            newly_fouled & set(members)
+            or all(ships[s].escaped for s in members)
+            or all(ships[s].turns_without_bow_advance < 2 for s in members)
         ):
             continue
         unit_targets: dict[str, tuple[HexCoord, HexCoord]] = {}
@@ -175,14 +182,35 @@ def apply_drift(
             targets.update(unit_targets)
             drifting_units.append(members)
             continue
-        for ship_id in members:
-            blocked_event(ship_id, "out_of_bounds", "would go out of bounds", [])
+        escaping.extend(members)
+
+    for ship_id in escaping:
+        ship = ships[ship_id]
+        updated_ships[ship_id] = ship.model_copy(
+            update={"escaped": True, "turns_without_bow_advance": 0}
+        )
+        events.append(
+            EventLogEntry(
+                turn_number=turn_number,
+                phase=GamePhase.MOVEMENT,
+                event_type="ship_escaped",
+                summary=f"{ship.name} drifts off the map and leaves the battle",
+                metadata={
+                    "ship_id": ship_id,
+                    "ship_name": ship.name,
+                    "cause": "drift",
+                    "wind_direction": wind_direction.value,
+                    "drift_direction": downwind.value,
+                },
+            )
+        )
 
     # A drift is blocked by a hex another ship holds after movement, or by a
     # hex another drifting ship enters. Drift moves every ship by the same
     # vector, so the second case is defensive: it needs ships already sharing
     # a hex, which the start-of-movement guard rejects.
-    claimed = detect_hex_occupancy(ships)
+    # An escaping ship's hexes are free.
+    claimed = detect_hex_occupancy(updated_ships)
     for ship_id, target in targets.items():
         for hex_coord in target:
             claimed.setdefault(hex_coord, []).append(ship_id)

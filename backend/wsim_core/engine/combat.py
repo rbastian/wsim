@@ -274,8 +274,8 @@ def can_fire_broadside(ship: Ship, broadside: Broadside) -> bool:
     Returns:
         True if broadside can fire
     """
-    # Ship must not be struck
-    if ship.struck:
+    # Ship must not have struck or left the battle
+    if not ship.in_battle:
         return False
 
     # Broadside must be loaded
@@ -336,8 +336,8 @@ def get_legal_targets(
         if ship.side == firing_ship.side:
             continue
 
-        # Skip struck ships (can't be targeted)
-        if ship.struck:
+        # Skip ships that struck or escaped (can't be targeted)
+        if not ship.in_battle:
             continue
 
         # Check if ship's bow or stern is in arc; the arc already limits the range

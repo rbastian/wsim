@@ -67,7 +67,7 @@ def check_score_after_turns(game: Game) -> VictoryResult:
     """Check if turn limit reached and calculate scores.
 
     Victory condition: Compare remaining hull at turn limit.
-    Winner is side with most total hull remaining.
+    Winner is side with most total hull remaining; escaped ships do not count.
 
     Args:
         game: Current game state
@@ -83,8 +83,9 @@ def check_score_after_turns(game: Game) -> VictoryResult:
     p1_ships = game.get_ships_by_side("P1")
     p2_ships = game.get_ships_by_side("P2")
 
-    p1_hull = sum(ship.hull for ship in p1_ships)
-    p2_hull = sum(ship.hull for ship in p2_ships)
+    # Ships that escaped are out of the battle and score nothing
+    p1_hull = sum(ship.hull for ship in p1_ships if not ship.escaped)
+    p2_hull = sum(ship.hull for ship in p2_ships if not ship.escaped)
 
     # Determine winner
     if p1_hull != p2_hull:
@@ -113,7 +114,8 @@ def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
     """Check if one side has two ships struck.
 
     Victory condition: First side to lose two ships loses. If both sides reach two
-    in the same combat phase, the game is a draw.
+    in the same combat phase, the game is a draw. Only struck ships are lost;
+    escaped ships are not.
 
     Args:
         game: Current game state
@@ -156,10 +158,52 @@ def check_first_side_struck_two_ships(game: Game) -> VictoryResult:
     return VictoryResult(game_ended=False)
 
 
+def _no_ships_remain(game: Game) -> VictoryResult:
+    """A draw when a ship has escaped and neither side has a ship left in the battle."""
+    ships = game.ships.values()
+    if any(ship.escaped for ship in ships) and not any(ship.in_battle for ship in ships):
+        return VictoryResult(
+            game_ended=True, winner=None, reason="No ships remain in the battle: a draw"
+        )
+    return VictoryResult(game_ended=False)
+
+
+def _side_left_battle(game: Game) -> VictoryResult:
+    """The other side wins when a side has no ship left in the battle and one escaped."""
+    for side, other in (("P1", "P2"), ("P2", "P1")):
+        side_ships = game.get_ships_by_side(side)
+        escaped = [ship.name for ship in side_ships if ship.escaped]
+        if escaped and not any(ship.in_battle for ship in side_ships):
+            verb = "has" if len(escaped) == 1 else "have"
+            holder = side_subject(other, game.nationalities, "hold", "holds")
+            return VictoryResult(
+                game_ended=True,
+                winner=other,
+                reason=f"{' and '.join(escaped)} {verb} left the battle. {holder} the field.",
+            )
+    return VictoryResult(game_ended=False)
+
+
+def check_left_battle(game: Game) -> VictoryResult:
+    """Check the outcomes of ships leaving the battle, as after movement.
+
+    If neither side has a ship left in the battle and a ship escaped, it is a
+    draw. If one side has no ship left in the battle and one of its ships
+    escaped, the other side holds the field and wins.
+    """
+    result = _no_ships_remain(game)
+    if result.game_ended:
+        return result
+    return _side_left_battle(game)
+
+
 def check_victory_condition(game: Game) -> VictoryResult:
     """Check if victory condition is met.
 
     Dispatches to appropriate victory condition checker based on game configuration.
+    Escapes are checked around it: if neither side has a ship left in the battle
+    the game is a draw before the condition is checked, and a side whose ships
+    have all left the battle loses only when the condition does not end the game.
 
     Args:
         game: Current game state
@@ -173,13 +217,18 @@ def check_victory_condition(game: Game) -> VictoryResult:
     victory_type = game.victory_condition
 
     if victory_type == "first_struck":
-        return check_first_struck(game)
+        check = check_first_struck
     elif victory_type == "score_after_turns":
-        return check_score_after_turns(game)
+        check = check_score_after_turns
     elif victory_type == "first_side_struck_two_ships":
-        return check_first_side_struck_two_ships(game)
+        check = check_first_side_struck_two_ships
     else:
         raise ValueError(f"Unknown victory condition type: {victory_type}")
+
+    for result in (_no_ships_remain(game), check(game)):
+        if result.game_ended:
+            return result
+    return _side_left_battle(game)
 
 
 def create_victory_event(
