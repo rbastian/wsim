@@ -3,6 +3,7 @@
 import { WindRose } from "./WindRose";
 import { TurnPhaseIndicator } from "./TurnPhaseIndicator";
 import { PhaseActionButton } from "./PhaseActionButton";
+import { inBattle } from "../types/game";
 import type { Game, Ship } from "../types/game";
 import { getShipColor } from "../utils/sideColor";
 import { windAttitude } from "../utils/windMovement";
@@ -22,7 +23,7 @@ export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState, sele
   const getReadyStats = () => {
     if (game.phase !== 'planning') return null;
 
-    const allShips = Object.values(game.ships).filter(ship => !ship.struck);
+    const allShips = Object.values(game.ships).filter(inBattle);
     const readyCount = allShips.filter(ship => shipReadyState.get(ship.id) || false).length;
     const totalCount = allShips.length;
 
@@ -30,6 +31,8 @@ export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState, sele
   };
 
   const readyStats = getReadyStats();
+  // Ships that left the battle are not on the map, so the HUD names them
+  const escapedShips = Object.values(game.ships).filter(ship => ship.escaped);
   const heading = selectedShip && !selectedShip.struck
     ? {
         name: selectedShip.name,
@@ -103,6 +106,25 @@ export function TopHUD({ game, onGameUpdate, onActionError, shipReadyState, sele
           <span style={{ marginRight: '8px' }}>⚓</span>
           <span>Ships Ready: {readyStats.ready}/{readyStats.total}</span>
         </div>
+      )}
+
+      {escapedShips.length > 0 && (
+        <ul
+          className="escaped-ships"
+          aria-label="Ships that left the battle"
+          style={{
+            flex: '0 0 auto',
+            listStyle: 'none',
+            margin: 0,
+            padding: 0,
+            fontSize: '12px',
+            color: '#5a4a3a',
+          }}
+        >
+          {escapedShips.map(ship => (
+            <li key={ship.id}>{`${ship.name} (escaped)`}</li>
+          ))}
+        </ul>
       )}
 
       {/* Right: Phase Action Button */}

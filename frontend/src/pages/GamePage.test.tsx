@@ -11,6 +11,8 @@ import {
 } from "../test/gamePageHarness";
 import type { Game, GamePhase } from "../types/game";
 import { MIN_SCREEN_HEX_PX, hexToPixel, mapLayout } from "../types/hex";
+import { POLL_INTERVAL_MS } from "../hooks/useGamePolling";
+import { advance } from "../test/pollingHarness";
 
 vi.mock("../api/client");
 
@@ -1037,6 +1039,88 @@ describe("GamePage with a side whose ships have all struck", () => {
     renderGamePage();
 
     expect(await screen.findByRole("button", { name: /resolve movement/i })).toBeEnabled();
+  });
+});
+
+describe("GamePage with a ship that sailed off the map", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const HOLDS_THE_FIELD = "Vengeur has left the battle. The British hold the field.";
+
+  it("does not draw the ship, lists it in the HUD and announces who holds the field", async () => {
+    const user = userEvent.setup();
+    const before = makeGame({
+      p1_orders: { turn_number: 1, side: "P1", orders: [], ready: true },
+      p2_orders: { turn_number: 1, side: "P2", orders: [], ready: true },
+    });
+    const after: Game = {
+      ...before,
+      revision: 1,
+      phase: "reload",
+      game_ended: true,
+      winner: "P1",
+      ships: { ...before.ships, p2_frigate: { ...before.ships.p2_frigate, escaped: true } },
+      event_log: [
+        makeEvent({ event_type: "ship_escaped", summary: "Vengeur sails off the map and leaves the battle" }),
+        makeEvent({ event_type: "game_end", summary: HOLDS_THE_FIELD }),
+      ],
+    };
+    mockedApi.getGame.mockResolvedValue(before);
+    mockedApi.resolveMovement.mockResolvedValue({ state: after, events: after.event_log });
+    renderGamePage();
+
+    expect(await screen.findByRole("button", { name: /^Vengeur, / })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /resolve movement/i }));
+
+    expect(within(await endBanner()).getByText(HOLDS_THE_FIELD)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Vengeur, / })).toBeNull();
+    expect(screen.getByRole("button", { name: /^HMS Swift, / })).toBeInTheDocument();
+    const escaped = screen.getByRole("list", { name: "Ships that left the battle" });
+    expect(within(escaped).getByText("Vengeur (escaped)")).toBeInTheDocument();
+    await waitFor(() => expect(alertRegion()).toHaveTextContent(HOLDS_THE_FIELD));
+  });
+});
+
+describe("GamePage when the selected ship sails off the map", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("clears the selection and closes its panel while its side fights on", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const brig = makeShip({ id: "p2_brig", name: "Hardi", side: "P2", bow_hex: { col: 12, row: 4 }, stern_hex: { col: 12, row: 5 } });
+    const before = makeGame({ phase: "movement" });
+    before.ships.p2_brig = brig;
+    const after: Game = {
+      ...before,
+      revision: 1,
+      phase: "combat",
+      ships: { ...before.ships, p2_frigate: { ...before.ships.p2_frigate, escaped: true } },
+      event_log: [
+        makeEvent({ event_type: "ship_escaped", summary: "Vengeur sails off the map and leaves the battle" }),
+      ],
+    };
+    mockedApi.getGame.mockResolvedValue(before);
+    renderGamePage();
+
+    await user.click(await screen.findByRole("button", { name: /^Vengeur, P2/ }));
+    expect(shipPanel()).toHaveClass("open");
+
+    // The other player resolved movement; the next poll brings the escape
+    mockedApi.getGame.mockResolvedValue(after);
+    await advance(POLL_INTERVAL_MS);
+
+    // With no ship selected the panel is not rendered at all
+    await waitFor(() => expect(shipPanel()).toBeNull());
+    expect(screen.queryByRole("button", { name: /^Vengeur, / })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Hardi, P2/ })).toHaveAttribute("aria-pressed", "false");
   });
 });
 

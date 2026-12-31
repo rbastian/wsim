@@ -63,6 +63,11 @@ class Ship(BaseModel):
         description="Ships this ship is fouled with: other ship id -> turn the pair fouled",
     )
     struck: bool = Field(default=False, description="Ship has struck (surrendered)")
+    # A save from before it existed loads as not escaped
+    escaped: bool = Field(
+        default=False,
+        description="Ship has sailed or drifted off the map and left the battle",
+    )
 
     # Movement tracking for drift rule
     turns_without_bow_advance: int = Field(
@@ -79,6 +84,11 @@ class Ship(BaseModel):
                 if track in data:
                     data.setdefault(f"{track}_max", data[track])
         return data
+
+    @property
+    def in_battle(self) -> bool:
+        """Ship takes part in the battle: it has neither struck nor escaped."""
+        return not (self.struck or self.escaped)
 
     @computed_field
     @property

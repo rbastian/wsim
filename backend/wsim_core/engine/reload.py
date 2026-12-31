@@ -105,8 +105,8 @@ def reload_all_ships(ships: list[Ship], turn_number: int) -> list[ReloadResult]:
     """
     results = []
     for ship in ships:
-        # Skip struck ships
-        if ship.struck:
+        # Skip ships that struck or escaped
+        if not ship.in_battle:
             continue
 
         result = reload_ship(ship)
@@ -175,7 +175,7 @@ def can_reload_ship(ship: Ship) -> bool:
     """Check if a ship can participate in reload phase.
 
     A ship can reload if:
-    - It is not struck
+    - It has not struck or escaped
     - It has at least one empty broadside
 
     Args:
@@ -184,7 +184,7 @@ def can_reload_ship(ship: Ship) -> bool:
     Returns:
         True if ship can reload
     """
-    if ship.struck:
+    if not ship.in_battle:
         return False
 
     return ship.load_L == LoadState.EMPTY or ship.load_R == LoadState.EMPTY

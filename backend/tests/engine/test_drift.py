@@ -7,6 +7,7 @@ from wsim_core.engine.drift import (
     get_downwind_direction,
     update_drift_tracking,
 )
+from wsim_core.engine.fouling import fouled_groups
 from wsim_core.engine.movement_executor import calculate_stern_from_bow, get_adjacent_hex
 from wsim_core.models.common import Facing, LoadState, Side, WindDirection
 from wsim_core.models.hex import HexCoord
@@ -204,33 +205,37 @@ def test_apply_drift_wind_from_south():
 
 
 def test_apply_drift_out_of_bounds_north():
-    """Ship at north edge doesn't drift north if would go out of bounds."""
+    """Ship at north edge drifting north drifts off the map and escapes."""
     ship = create_test_ship(bow=(10, 0), facing=Facing.N, turns_without_bow_advance=2)
     ship = ship.model_copy(update={"stern_hex": HexCoord(col=10, row=1)})
     ships = {"ship1": ship}
 
     updated_ships, result = apply_drift(ships, WindDirection.S, 25, 20, 1)
 
-    # Should not drift (would go out of bounds)
+    # Drifts off the map: escaped where it was
+    assert updated_ships["ship1"].escaped
     assert updated_ships["ship1"].bow_hex == ship.bow_hex
     assert len(result.drifted_ships) == 0
     assert len(result.events) == 1
-    assert result.events[0].event_type == "drift_blocked"
+    assert result.events[0].event_type == "ship_escaped"
+    assert result.events[0].summary == "Test Ship drifts off the map and leaves the battle"
 
 
 def test_apply_drift_out_of_bounds_south():
-    """Ship at south edge doesn't drift south if would go out of bounds."""
+    """Ship at south edge drifting south drifts off the map and escapes."""
     ship = create_test_ship(bow=(10, 19), facing=Facing.N, turns_without_bow_advance=2)
     ship = ship.model_copy(update={"stern_hex": HexCoord(col=10, row=18)})
     ships = {"ship1": ship}
 
     updated_ships, result = apply_drift(ships, WindDirection.N, 25, 20, 1)
 
-    # Should not drift (would go out of bounds)
+    # Drifts off the map: escaped where it was
+    assert updated_ships["ship1"].escaped
     assert updated_ships["ship1"].bow_hex == ship.bow_hex
     assert len(result.drifted_ships) == 0
     assert len(result.events) == 1
-    assert result.events[0].event_type == "drift_blocked"
+    assert result.events[0].event_type == "ship_escaped"
+    assert result.events[0].summary == "Test Ship drifts off the map and leaves the battle"
 
 
 def test_apply_drift_multiple_ships():
@@ -529,19 +534,52 @@ def test_group_blocked_by_other_ship_keeps_counters():
     assert updated["b"].turns_without_bow_advance == 1
 
 
-def test_group_blocked_by_map_edge_keeps_counters():
+def test_fouled_group_drifting_off_the_map_escapes_together():
     ships = fouled_pair()
 
-    # b's drift would put it in column 12, off a 12-column map.
+    # b's drift would put it in column 12, off a 12-column map; a stays on it.
     updated, result = apply_drift(ships, WindDirection.SW, 12, 20, 3)
 
-    blocked = [e for e in result.events if e.event_type == "drift_blocked"]
-    assert [e.metadata["ship_id"] for e in blocked] == ["a", "b"]
-    for event in blocked:
-        assert event.metadata["reason"] == "out_of_bounds"
-        assert event.metadata["blocking_ship_ids"] == []
-    assert updated["a"] == ships["a"]
-    assert updated["b"] == ships["b"]
+    assert [e.event_type for e in result.events] == ["ship_escaped", "ship_escaped"]
+    assert [e.summary for e in result.events] == [
+        "A drifts off the map and leaves the battle",
+        "B drifts off the map and leaves the battle",
+    ]
+    assert result.drifted_ships == {}
+    for ship_id in ("a", "b"):
+        assert updated[ship_id].escaped
+        assert updated[ship_id].bow_hex == ships[ship_id].bow_hex
+
+
+def test_escaped_group_drops_its_fouling_and_a_pair_left_on_the_map_keeps_it():
+    # a and b drift off a 12-column map; c and d stay fouled on it and do not drift yet.
+    ships = fouled_pair() | {
+        "c": fouled_ship("c", (3, 10), {"d": 1}, counter=0),
+        "d": fouled_ship("d", (5, 10), {"c": 1}, counter=0),
+    }
+
+    updated, _ = apply_drift(ships, WindDirection.SW, 12, 20, 3)
+
+    for ship_id in ("a", "b"):
+        assert updated[ship_id].escaped
+        assert updated[ship_id].fouled_with == {}
+        assert not updated[ship_id].fouled
+    assert updated["c"].fouled_with == {"d": 1}
+    assert updated["d"].fouled_with == {"c": 1}
+    assert fouled_groups(updated) == [{"c", "d"}]
+
+
+def test_escaped_ship_does_not_drift_and_frees_its_hexes():
+    # "gone" escaped earlier where "c" would drift to; "c" drifts in, "gone" does not move.
+    c = create_test_ship("c", "C", bow=(10, 10), turns_without_bow_advance=2)
+    gone = create_test_ship("gone", "Gone", bow=(10, 8), turns_without_bow_advance=5)
+    gone = gone.model_copy(update={"escaped": True})
+
+    updated, result = apply_drift({"c": c, "gone": gone}, WindDirection.S, 25, 20, 4)
+
+    assert [e.event_type for e in result.events] == ["drift"]
+    assert updated["c"].bow_hex == HexCoord(col=10, row=9)
+    assert updated["gone"] == gone
 
 
 def test_newly_fouled_group_does_not_drift_and_restarts_its_counters():

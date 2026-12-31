@@ -136,7 +136,10 @@ describe("PlanningControls wind attitude", () => {
 
   it("refuses an order over the allowance", async () => {
     const user = userEvent.setup();
-    const game = makeGame();
+    // Far enough from the north edge that all 5 hexes stay on the map
+    const game = makeGame({ map_height: 20 });
+    game.ships.p1_frigate.bow_hex = { col: 3, row: 10 };
+    game.ships.p1_frigate.stern_hex = { col: 3, row: 11 };
     render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
 
     await user.type(input(), "5");
@@ -210,5 +213,92 @@ describe("PlanningControls wind attitude", () => {
     render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
 
     expect(screen.queryByText(/^Attitude /)).toBeNull();
+  });
+});
+
+describe("PlanningControls map edges", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function input() {
+    return screen.getByRole("textbox", { name: "Movement orders input" });
+  }
+
+  function submitButton() {
+    return screen.getByRole("button", { name: /movement orders$/ });
+  }
+
+  it("refuses a turn that swings the stern off the map, like a wind rule", async () => {
+    const user = userEvent.setup();
+    const game = makeGame();
+    // p1 at the east edge of the 10-column map, facing N: turning L puts the stern in column 10
+    game.ships.p1_frigate.bow_hex = { col: 9, row: 4 };
+    game.ships.p1_frigate.stern_hex = { col: 9, row: 5 };
+    render(<PlanningControls ship={game.ships.p1_frigate} game={game} onGameUpdate={() => {}} />);
+
+    await user.type(input(), "L");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("A turn here would swing the stern off the map");
+    expect(submitButton()).toBeDisabled();
+  });
+
+  it("warns, without blocking, of an order that sails the ship off the map", async () => {
+    const user = userEvent.setup();
+    const game = makeGame();
+    const onPreviewPath = vi.fn();
+    // p1 at (3, 3) facing N: 5 hexes north leave the map after row 0, within the allowance
+    render(
+      <PlanningControls
+        ship={game.ships.p1_frigate}
+        game={game}
+        onGameUpdate={() => {}}
+        onPreviewPath={onPreviewPath}
+      />
+    );
+
+    await user.type(input(), "5");
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This order sails HMS Swift off the map; she will leave the battle."
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(submitButton()).toBeEnabled();
+    expect(onPreviewPath).toHaveBeenLastCalledWith("p1_frigate", "5");
+  });
+
+  it("lets a ready side edit and resubmit its order, which clears ready", async () => {
+    const user = userEvent.setup();
+    const ready = makeGame({
+      p1_orders: {
+        turn_number: 1,
+        side: "P1",
+        orders: [{ ship_id: "p1_frigate", movement_string: "1" }],
+        ready: true,
+      },
+    });
+    const resubmitted = makeGame({
+      revision: ready.revision + 1,
+      p1_orders: { ...ready.p1_orders!, orders: [{ ship_id: "p1_frigate", movement_string: "2" }], ready: false },
+    });
+    mockedApi.submitOrders.mockResolvedValue({ state: resubmitted } as Awaited<ReturnType<typeof api.submitOrders>>);
+    const onGameUpdate = vi.fn();
+    const { rerender } = render(
+      <PlanningControls ship={ready.ships.p1_frigate} game={ready} onGameUpdate={onGameUpdate} />
+    );
+
+    expect(input()).toBeEnabled();
+    await user.clear(input());
+    await user.type(input(), "2");
+    await user.click(screen.getByRole("button", { name: "Update movement orders" }));
+
+    await waitFor(() => expect(mockedApi.submitOrders).toHaveBeenCalledTimes(1));
+    expect(mockedApi.submitOrders.mock.calls[0][2].orders).toEqual([
+      { ship_id: "p1_frigate", movement_string: "2" },
+    ]);
+    expect(onGameUpdate).toHaveBeenCalledWith(resubmitted);
+
+    rerender(<PlanningControls ship={resubmitted.ships.p1_frigate} game={resubmitted} onGameUpdate={onGameUpdate} />);
+    expect(screen.getByRole("button", { name: "Mark orders as ready" })).toBeEnabled();
   });
 });

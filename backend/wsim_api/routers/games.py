@@ -25,6 +25,7 @@ from wsim_core.engine.drift import check_and_apply_drift
 from wsim_core.engine.fouling import apply_fouling, apply_unfouling, roll_fouling, roll_unfouling
 from wsim_core.engine.movement_executor import (
     MovementExecutionError,
+    cut_at_map_exit,
     execute_simultaneous_movement,
 )
 from wsim_core.engine.movement_parser import (
@@ -36,7 +37,12 @@ from wsim_core.engine.nations import side_label, side_subject
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
 from wsim_core.engine.rng import create_rng
 from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
-from wsim_core.engine.victory import check_victory_condition, create_victory_event
+from wsim_core.engine.victory import (
+    VictoryResult,
+    check_left_battle,
+    check_victory_condition,
+    create_victory_event,
+)
 from wsim_core.engine.wind import validate_movement_against_wind
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
@@ -214,9 +220,9 @@ def _orders_missing(game: Game, side: str) -> str:
     return f"{side_label(side, game.nationalities)} orders have not been submitted"
 
 
-def _side_all_struck(game: Game, side: str) -> bool:
-    """Return True if every ship of the side has struck."""
-    return all(ship.struck for ship in game.get_ships_by_side(side))
+def _side_out_of_battle(game: Game, side: str) -> bool:
+    """Return True if no ship of the side is left in the battle (all struck or escaped)."""
+    return not any(ship.in_battle for ship in game.get_ships_by_side(side))
 
 
 def _store_orders(game: Game, turn_orders: TurnOrders) -> None:
@@ -228,12 +234,12 @@ def _store_orders(game: Game, turn_orders: TurnOrders) -> None:
 
 
 def auto_submit_struck_sides(game: Game) -> None:
-    """Store every side whose ships have all struck as submitted and ready.
+    """Store every side with no ship left in the battle as submitted and ready.
 
     Such a side has nothing to order, so it must not hold up the planning phase.
     """
     for side in ("P1", "P2"):
-        if _side_all_struck(game, side):
+        if _side_out_of_battle(game, side):
             _store_orders(
                 game,
                 TurnOrders(
@@ -297,11 +303,13 @@ async def submit_orders(
             detail=f"Cannot submit orders in phase {game.phase.value}",
         )
 
-    if _side_all_struck(game, request.side):
-        raise HTTPException(
-            status_code=400,
-            detail=f"All of the {side_label(request.side, game.nationalities)} ships have struck",
-        )
+    if _side_out_of_battle(game, request.side):
+        label = side_label(request.side, game.nationalities)
+        if all(ship.struck for ship in game.get_ships_by_side(request.side)):
+            detail = f"All of the {label} ships have struck"
+        else:
+            detail = f"None of the {label} ships is left in the battle"
+        raise HTTPException(status_code=400, detail=detail)
 
     # Validate that all orders are for ships belonging to this player
     side_ships = game.get_ships_by_side(request.side)
@@ -318,9 +326,9 @@ async def submit_orders(
             ),
         )
 
-    # Validate that every ship that has not struck has orders
+    # Validate that every ship still in the battle has orders
     missing_names = [
-        ship.name for ship in side_ships if not ship.struck and ship.id not in order_ship_ids
+        ship.name for ship in side_ships if ship.in_battle and ship.id not in order_ship_ids
     ]
     if missing_names:
         raise HTTPException(
@@ -328,7 +336,10 @@ async def submit_orders(
             detail=f"Missing orders for ships: {', '.join(missing_names)}",
         )
 
-    # A struck or fouled ship may only be given the no-movement order
+    # A struck, escaped or fouled ship may only be given the no-movement order.
+    # Each order is walked against the map edges, then against the wind up to
+    # the step where it leaves the map: an order that sails off the map is
+    # accepted, a turn that swings the stern off is refused.
     for order in request.orders:
         ship = game.ships[order.ship_id]
         if _is_no_movement(order.movement_string):
@@ -337,6 +348,11 @@ async def submit_orders(
             raise HTTPException(
                 status_code=400,
                 detail=f"{ship.name} has struck and cannot move",
+            )
+        if ship.escaped:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{ship.name} has left the battle and cannot move",
             )
         if ship.fouled:
             raise HTTPException(
@@ -351,8 +367,9 @@ async def submit_orders(
                 detail=f"Invalid movement for {ship.name}: {e}",
             ) from e
         try:
-            validate_movement_against_wind(parsed, ship, game.wind_direction)
-        except MovementParseError as e:
+            kept = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
+            validate_movement_against_wind(kept, ship, game.wind_direction)
+        except (MovementExecutionError, MovementParseError) as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
     # Create TurnOrders
@@ -492,8 +509,10 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     3. Detect and resolve collisions
     4. Roll on the Fouling Table for each collision
     5. Update drift tracking and apply drift; fouled groups drift together
-    6. Transition to COMBAT phase; a side with no unstruck ship is done firing,
-       and if both sides are, combat ends at once
+    6. If a ship that sailed or drifted off the map ends the game, move to
+       RELOAD with the game ended
+    7. Otherwise transition to COMBAT phase; a side with no ship left in the
+       battle is done firing, and if both sides are, combat ends at once
 
     Args:
         game_id: The game identifier
@@ -539,7 +558,8 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     rng = create_rng()
 
     # Parse movement orders. A fouled ship cannot move or turn, whatever its
-    # stored order, so its order is neither parsed nor checked.
+    # stored order, so its order is neither parsed nor checked. An escaped ship
+    # takes no part in movement, so its order is dropped.
     submitted_orders: dict[str, str] = {}
     plotted = {}
     no_movement = parse_movement("0")
@@ -551,16 +571,19 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
 
         for order in all_orders:
             ship = game.get_ship(order.ship_id)
+            if ship.escaped:
+                continue
             if ship.fouled:
                 submitted_orders[order.ship_id] = order.movement_string
                 plotted[order.ship_id] = no_movement
                 continue
             parsed = parse_movement(order.movement_string)
-            validate_movement_against_wind(parsed, ship, game.wind_direction)
+            kept = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
+            validate_movement_against_wind(kept, ship, game.wind_direction)
             submitted_orders[order.ship_id] = parsed.original_notation
             plotted[order.ship_id] = parsed
 
-    except (KeyError, MovementParseError) as e:
+    except (KeyError, MovementExecutionError, MovementParseError) as e:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid movement orders: {e}",
@@ -614,6 +637,18 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
             )
         )
 
+    for ship_id in movement_result.escaped_ship_ids:
+        ship = updated_ships[ship_id]
+        all_events.append(
+            EventLogEntry(
+                turn_number=turn,
+                phase=GamePhase.MOVEMENT,
+                event_type="ship_escaped",
+                summary=f"{ship.name} sails off the map and leaves the battle",
+                metadata={"ship_id": ship_id, "ship_name": ship.name, "cause": "movement"},
+            )
+        )
+
     # Log each collision, then roll on the Fouling Table for the pair
     resolved_ships = updated_ships
     for record in movement_result.collisions:
@@ -634,10 +669,16 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     )
     all_events.extend(drift_result.events)
 
-    # Update game state
+    # Update game state. An escape can end the game here, before combat.
     game.ships = drifted_ships
-    game.event_log.extend(all_events)
-    all_events.extend(_start_combat(game, turn))
+    victory_result = check_left_battle(game)
+    if victory_result.game_ended:
+        all_events.append(_end_game(game, victory_result, turn, GamePhase.MOVEMENT))
+        game.phase = GamePhase.RELOAD
+        game.event_log.extend(all_events)
+    else:
+        game.event_log.extend(all_events)
+        all_events.extend(_start_combat(game, turn))
 
     # Update game in store
     _save_change(game)
@@ -648,15 +689,22 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
 def _start_combat(game: Game, turn: int) -> list[EventLogEntry]:
     """Move to COMBAT with no pending broadsides; return the events if combat ends at once.
 
-    A side with no ship that has not struck is done firing from the start. If both
+    A side with no ship left in the battle is done firing from the start. If both
     sides are, combat ends at once.
     """
     game.phase = GamePhase.COMBAT
     game.pending_broadsides = []
-    game.combat_done = {side: _side_all_struck(game, side) for side in ("P1", "P2")}
+    game.combat_done = {side: _side_out_of_battle(game, side) for side in ("P1", "P2")}
     if all(game.combat_done.values()):
         return _end_combat(game, turn)
     return []
+
+
+def _end_game(game: Game, result: VictoryResult, turn: int, phase: GamePhase) -> EventLogEntry:
+    """Mark the game ended with the result's winner; return the game_end event."""
+    game.game_ended = True
+    game.winner = result.winner
+    return create_victory_event(result, turn, phase)
 
 
 def _end_combat(game: Game, turn: int) -> list[EventLogEntry]:
@@ -676,9 +724,7 @@ def _end_combat(game: Game, turn: int) -> list[EventLogEntry]:
 
     victory_result = check_victory_condition(game)
     if victory_result.game_ended:
-        game.game_ended = True
-        game.winner = victory_result.winner
-        events.append(create_victory_event(victory_result, turn, GamePhase.COMBAT))
+        events.append(_end_game(game, victory_result, turn, GamePhase.COMBAT))
 
     game.phase = GamePhase.RELOAD
     game.event_log.extend(events)
@@ -735,6 +781,8 @@ def _check_fire(
         reasons = []
         if firing_ship.struck:
             reasons.append("ship has struck")
+        if firing_ship.escaped:
+            reasons.append("ship has left the battle")
         load_state = firing_ship.load_L if broadside == Broadside.L else firing_ship.load_R
         if load_state == LoadState.EMPTY:
             reasons.append("broadside is not loaded")
@@ -1057,8 +1105,8 @@ async def get_broadside_arc_info(
         (hex_coord.col, hex_coord.row) for hex_coord in arc_hexes_set
     ]
 
-    # Get ships in arc
-    all_ships = list(game.ships.values())
+    # Get ships in arc; an escaped ship has left the battle and is not in any arc
+    all_ships = [other for other in game.ships.values() if not other.escaped]
     ships_in_arc_info = get_ships_in_arc(
         ship,
         all_ships,
@@ -1092,7 +1140,7 @@ async def get_broadside_arc_info(
         enemy_distances = [
             target_info.distance
             for target_info in ships_in_arc_info
-            if target_info.ship.side != ship.side and not target_info.ship.struck
+            if target_info.ship.side != ship.side and target_info.ship.in_battle
         ]
         if enemy_distances:
             closest_distance = min(enemy_distances)
@@ -1231,10 +1279,10 @@ async def advance_turn(game_id: str, turn: int) -> AdvanceTurnResponse:
 
     if any(ship.fouled for ship in game.ships.values()):
         game.phase = GamePhase.UNFOULING
-        # A side with no fouled ship that has not struck has nothing to unfoul
+        # A side with no fouled ship still in the battle has nothing to unfoul
         for side in ("P1", "P2"):
             game.unfouling_done[side] = not any(
-                ship.fouled and not ship.struck for ship in game.get_ships_by_side(side)
+                ship.fouled and ship.in_battle for ship in game.get_ships_by_side(side)
             )
         _end_unfouling_if_finished(game)
     else:
@@ -1322,6 +1370,8 @@ async def attempt_unfouling(
         raise refuse(f"{ship.name} and {partner.name} fouled this turn")
     if ship.struck:
         raise refuse(f"{ship.name} has struck")
+    if ship.escaped:
+        raise refuse(f"{ship.name} has left the battle")
     if game.unfouling_done[ship.side.value]:
         raise refuse(f"{ship.side.value} is done unfouling")
     attempts = game.unfouling_attempts

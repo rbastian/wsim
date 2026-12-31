@@ -57,6 +57,8 @@ def get_ship_hexes(ship: Ship) -> set[HexCoord]:
 def detect_hex_occupancy(ships: dict[str, Ship]) -> dict[HexCoord, list[str]]:
     """Build a map of which ships occupy which hexes.
 
+    A ship that escaped off the map occupies no hex.
+
     Args:
         ships: Dictionary of all ships by ship_id
 
@@ -66,6 +68,8 @@ def detect_hex_occupancy(ships: dict[str, Ship]) -> dict[HexCoord, list[str]]:
     hex_to_ships: dict[HexCoord, list[str]] = {}
 
     for ship_id, ship in ships.items():
+        if ship.escaped:
+            continue
         for hex_coord in get_ship_hexes(ship):
             if hex_coord not in hex_to_ships:
                 hex_to_ships[hex_coord] = []

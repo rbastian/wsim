@@ -12,7 +12,9 @@ import { EventLog } from "../components/EventLog";
 import { ScreenReaderLiveRegion } from "../components/ScreenReaderLiveRegion";
 import { SkipLinks } from "../components/SkipLinks";
 import { api } from "../api/client";
+import { inBattle } from "../types/game";
 import type { Game, Ship, Side, Broadside, BroadsideArcResponse } from "../types/game";
+import { checkMapEdge, onMap } from "../utils/mapEdge";
 import { simulateMovementPath, getPathHexes } from "../types/movementPreview";
 import { fouledPartnerNames } from "../types/fouling";
 import { computeMapScale, hexToPixel, mapLayout, mapPixelSize } from "../types/hex";
@@ -234,7 +236,7 @@ export function GamePage() {
     const { scale, pixelSize } = mapView(game, mapArea.width, mapArea.height);
     if (!pixelSize) return;
     const bows = Object.values(game.ships)
-      .filter((ship) => !ship.struck)
+      .filter(inBattle)
       .map((ship) => hexToPixel(ship.bow_hex, MAP_LAYOUT));
     if (bows.length === 0) return;
 
@@ -314,7 +316,17 @@ export function GamePage() {
     if (updatedGame.game_ended && (!game || !game.game_ended)) {
       // The combat controls unmount, so drop their arc, target and any arc request in flight
       handleClearArc();
-      urgent.push(updatedGame.winner ? `${winnerText(updatedGame, updatedGame.winner)}!` : "Game ended in a draw!");
+      const outcome = updatedGame.winner ? `${winnerText(updatedGame, updatedGame.winner)}!` : "Game ended in a draw!";
+      // The reason too, as the banner shows it: a ship that struck, or one that left the battle
+      urgent.push([outcome, ...gameEndReasons(updatedGame)].join(" "));
+    }
+
+    // A selected ship that leaves the battle drops its selection, panel, arc and target,
+    // so no control can act on it
+    if (selectedShipId && updatedGame.ships[selectedShipId]?.escaped) {
+      handleClearArc();
+      setSelectedShipId(null);
+      setIsPanelOpen(false);
     }
 
     if (urgent.length > 0) {
@@ -383,9 +395,13 @@ export function GamePage() {
       return;
     }
 
-    const path = simulateMovementPath(ship, movement);
+    // An order that sails off the map is drawn up to the step that leaves it, and only on the map
+    const { kept } = checkMapEdge(movement, ship, game.map_width, game.map_height);
+    const path = simulateMovementPath(ship, kept);
     if (path) {
-      setPathPreviewHexes(getPathHexes(path));
+      setPathPreviewHexes(
+        getPathHexes(path).filter(([col, row]) => onMap({ col, row }, game.map_width, game.map_height))
+      );
     } else {
       setPathPreviewHexes([]);
     }
@@ -543,7 +559,7 @@ export function GamePage() {
             height={game.map_height}
             hexSize={MAP_HEX_SIZE}
             pixelSize={mapPixels}
-            ships={ships}
+            ships={ships.filter((ship) => !ship.escaped)}
             selectedShipId={selectedShipId}
             onHexClick={handleHexClick}
             onShipClick={handleShipClick}

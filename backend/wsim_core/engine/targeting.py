@@ -116,11 +116,11 @@ def get_closest_enemy_in_arc(
         firing_ship, all_ships, broadside, max_range, map_width=map_width, map_height=map_height
     )
 
-    # Filter to enemies only (different side, not struck)
+    # Filter to enemies only (different side, still in the battle)
     enemy_targets = [
         target
         for target in ships_in_arc
-        if target.ship.side != firing_ship.side and not target.ship.struck
+        if target.ship.side != firing_ship.side and target.ship.in_battle
     ]
 
     # If no enemies in arc, no valid target
@@ -164,11 +164,11 @@ def get_all_valid_targets(
         firing_ship, all_ships, broadside, max_range, map_width=map_width, map_height=map_height
     )
 
-    # Filter to enemies only (different side, not struck)
+    # Filter to enemies only (different side, still in the battle)
     enemy_targets = [
         target
         for target in ships_in_arc
-        if target.ship.side != firing_ship.side and not target.ship.struck
+        if target.ship.side != firing_ship.side and target.ship.in_battle
     ]
 
     # If no enemies in arc, no valid targets
@@ -214,7 +214,7 @@ def is_valid_target(
         return False
     if target_ship.side == firing_ship.side:
         return False
-    if target_ship.struck:
+    if not target_ship.in_battle:
         return False
 
     # Get all valid targets
@@ -257,7 +257,7 @@ def get_targeting_info(
     closest_distance = None
     if enemy_ships_in_arc:
         # Include struck ships when finding closest distance for info purposes
-        active_enemies = [t for t in enemy_ships_in_arc if not t.ship.struck]
+        active_enemies = [t for t in enemy_ships_in_arc if t.ship.in_battle]
         if active_enemies:
             closest_distance = min(t.distance for t in active_enemies)
 

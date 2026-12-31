@@ -452,22 +452,54 @@ class TestResolveMovement:
         assert response.status_code == 400
         detail = response.json()["detail"]
         assert detail.startswith("Invalid movement orders: ")
-        assert "movement factors; this order uses 27" in detail
+        # The order is cut where it leaves the map, after 19 hexes north
+        assert "movement factors; this order uses 19" in detail
 
-    def test_resolve_movement_turn_off_map_edge_is_client_error(self) -> None:
-        """A turn that would put the stern off the map is a 400, not a 500."""
+    def test_submit_refuses_a_turn_that_swings_the_stern_off_the_map(self) -> None:
+        """Vengeur at (24, 7) facing N on the east edge cannot turn L: refused at submit."""
         game_data = create_test_game()
         game_id = game_data["game_id"]
 
-        # Put P1 on the right edge of the 25x20 map, facing N
         game = get_game_store().get_game(game_id)
         assert game is not None
-        ship = game.ships["p1_frigate_1"]
-        ship.bow_hex = HexCoord(col=24, row=10)
-        ship.stern_hex = HexCoord(col=24, row=11)
+        ship = game.ships["p2_frigate_1"]
+        ship.bow_hex = HexCoord(col=24, row=7)
+        ship.stern_hex = calculate_stern_from_bow(ship.bow_hex, Facing.N)
         ship.facing = Facing.N
 
-        for side, ship_id, movement in (("P1", "p1_frigate_1", "L"), ("P2", "p2_frigate_1", "0")):
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": "P2", "orders": [{"ship_id": "p2_frigate_1", "movement_string": "L"}]},
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            "Vengeur: a turn here would swing the stern off the map"
+        )
+
+    def place_vengeur_on_the_east_edge(self, game_id: str) -> None:
+        """Vengeur at (24, 9) facing NE, where R1R sails her off the map at step 2."""
+        game = get_game_store().get_game(game_id)
+        assert game is not None
+        ship = game.ships["p2_frigate_1"]
+        ship.bow_hex = HexCoord(col=24, row=9)
+        ship.stern_hex = calculate_stern_from_bow(ship.bow_hex, Facing.NE)
+        ship.facing = Facing.NE
+
+    def test_submit_accepts_an_order_that_sails_off_the_map(self) -> None:
+        game_id = create_test_game()["game_id"]
+        self.place_vengeur_on_the_east_edge(game_id)
+
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders",
+            json={"side": "P2", "orders": [{"ship_id": "p2_frigate_1", "movement_string": "R1R"}]},
+        )
+        assert response.status_code == 200
+
+    def test_resolve_marks_the_ship_escaped_and_ends_the_game(self) -> None:
+        game_id = create_test_game()["game_id"]
+        self.place_vengeur_on_the_east_edge(game_id)
+
+        for side, ship_id, movement in (("P1", "p1_frigate_1", "1"), ("P2", "p2_frigate_1", "R1R")):
             response = client.post(
                 f"/games/{game_id}/turns/1/orders",
                 json={"side": side, "orders": [{"ship_id": ship_id, "movement_string": movement}]},
@@ -475,8 +507,41 @@ class TestResolveMovement:
             assert response.status_code == 200
 
         response = client.post(f"/games/{game_id}/turns/1/resolve/movement")
-        assert response.status_code == 400
-        assert "out of bounds" in response.json()["detail"].lower()
+        assert response.status_code == 200
+        data = response.json()
+        state = data["state"]
+        vengeur = state["ships"]["p2_frigate_1"]
+        assert vengeur["escaped"] is True
+        assert vengeur["facing"] == "SE"
+        assert vengeur["bow_hex"] == {"col": 24, "row": 9}
+
+        events = {e["event_type"]: e for e in data["events"]}
+        assert events["ship_escaped"]["summary"] == (
+            "Vengeur sails off the map and leaves the battle"
+        )
+        assert events["game_end"]["summary"] == (
+            "Vengeur has left the battle. The British hold the field."
+        )
+        assert state["game_ended"] is True
+        assert state["winner"] == "P1"
+        assert state["phase"] == "reload"
+        assert any(e["event_type"] == "ship_escaped" for e in state["event_log"])
+
+    def test_submit_after_ready_clears_ready(self) -> None:
+        """A ready side may change its order; the new order must be marked ready again."""
+        game_data = create_test_game()
+        game_id = game_data["game_id"]
+        orders = get_ship_orders(game_data["state"], "P1", "1")
+
+        client.post(f"/games/{game_id}/turns/1/orders", json={"side": "P1", "orders": orders})
+        response = client.post(f"/games/{game_id}/turns/1/ready", json={"side": "P1"})
+        assert response.json()["state"]["p1_orders"]["ready"] is True
+
+        response = client.post(
+            f"/games/{game_id}/turns/1/orders", json={"side": "P1", "orders": orders}
+        )
+        assert response.status_code == 200
+        assert response.json()["state"]["p1_orders"]["ready"] is False
 
 
 class TestFireBroadside:
@@ -743,6 +808,17 @@ class TestGetBroadsideArc:
 
         assert data["valid_targets"] == ["p2_frigate_1"]
         assert data["raking_targets"] == (["p2_frigate_1"] if raked else [])
+
+    def test_arc_omits_an_escaped_ship(self) -> None:
+        game_id = frigates_in_combat()
+        place_ship(game_id, "p2_frigate_1", (8, 10), Facing.N)
+        set_escaped(game_id, "p2_frigate_1")
+
+        data = client.get(f"/games/{game_id}/ships/p1_frigate_1/broadside/L/arc").json()
+
+        assert data["ships_in_arc"] == []
+        assert data["valid_targets"] == []
+        assert data["closest_distance"] is None
 
     def test_get_broadside_arc_game_not_found(self) -> None:
         """Test getting broadside arc for non-existent game."""
@@ -1437,6 +1513,16 @@ def set_struck(game_id: str, *ship_ids: str) -> None:
     assert game is not None
     for ship_id in ship_ids:
         game.ships[ship_id].struck = True
+    store.update_game(game)
+
+
+def set_escaped(game_id: str, *ship_ids: str) -> None:
+    """Mark ships as escaped in the stored game."""
+    store = get_game_store()
+    game = store.get_game(game_id)
+    assert game is not None
+    for ship_id in ship_ids:
+        game.ships[ship_id].escaped = True
     store.update_game(game)
 
 
@@ -2826,7 +2912,7 @@ class TestSimultaneousFire:
         state = response.json()["state"]
         assert state["game_ended"] is True
         assert state["winner"] is None
-        assert response.json()["events"][-1]["summary"] == "Both sides struck: a draw"
+        assert response.json()["events"][-1]["summary"] == "No ships remain in the battle: a draw"
         assert all("Side." not in e["summary"] for e in state["event_log"])
 
     def test_both_sides_losing_two_ships_in_one_phase_is_a_draw(
@@ -2844,7 +2930,8 @@ class TestSimultaneousFire:
         state = response.json()["state"]
         assert state["game_ended"] is True
         assert state["winner"] is None
-        assert response.json()["events"][-1]["summary"] == "Both sides lost two ships: draw"
+        # Every ship has struck, so no ship remains in the battle
+        assert response.json()["events"][-1]["summary"] == "No ships remain in the battle: a draw"
 
     def test_fire_after_side_is_done_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         game_id = frigates_in_combat()

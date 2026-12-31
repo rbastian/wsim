@@ -55,7 +55,14 @@ export interface Ship {
   fouled: boolean;
   fouled_with: Record<string, number>;
   struck: boolean;
+  // Sailed or drifted off the map: out of the battle, not drawn on the map
+  escaped: boolean;
   turns_without_bow_advance: number;
+}
+
+// A ship takes part in the battle until it strikes or escapes off the map
+export function inBattle(ship: Pick<Ship, "struck" | "escaped">): boolean {
+  return !ship.struck && !ship.escaped;
 }
 
 export interface ShipOrders {

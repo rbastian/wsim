@@ -133,22 +133,23 @@ def test_drift_moves_bow_one_hex_downwind():
 
 
 @pytest.mark.parametrize("wind", [WindDirection.NE, WindDirection.SE])
-def test_drift_off_west_edge_is_blocked(wind: WindDirection):
-    """A drift to a negative column is blocked with an event, not an exception."""
+def test_drift_off_west_edge_escapes(wind: WindDirection):
+    """A drift to a negative column takes the ship off the map, not an exception."""
     ship = make_ship(HexCoord(col=0, row=10), Facing.N, turns_without_bow_advance=2)
     updated, result = apply_drift({"s1": ship}, wind, 40, 40, 1)
-    assert updated["s1"] == ship
+    assert updated["s1"].escaped
+    assert (updated["s1"].bow_hex, updated["s1"].stern_hex) == (ship.bow_hex, ship.stern_hex)
     assert result.drifted_ships == {}
-    assert result.events[0].event_type == "drift_blocked"
+    assert result.events[0].event_type == "ship_escaped"
 
 
 @pytest.mark.parametrize("facing", [Facing.NE, Facing.SE])
-def test_drift_blocked_when_stern_would_leave_map(facing: Facing):
+def test_drift_escapes_when_stern_would_leave_map(facing: Facing):
     """The bow stays on the map but the stern behind it would land on column -1."""
     ship = make_ship(HexCoord(col=1, row=10), facing, turns_without_bow_advance=2)
     updated, result = apply_drift({"s1": ship}, WindDirection.NE, 40, 40, 1)
-    assert updated["s1"] == ship
-    assert result.events[0].event_type == "drift_blocked"
+    assert updated["s1"].escaped
+    assert result.events[0].event_type == "ship_escaped"
 
 
 def test_frigate_duel_ships_meet_for_battle_within_three_turns():
