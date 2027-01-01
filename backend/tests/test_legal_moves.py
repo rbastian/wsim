@@ -2,6 +2,7 @@
 
 from itertools import product
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from wsim_api.main import app
 from wsim_api.store import get_game_store
 from wsim_core.engine.arc import hex_distance
 from wsim_core.engine.combat import can_fire_broadside, get_legal_targets
-from wsim_core.engine.legal_moves import legal_moves, order_refusal
+from wsim_core.engine.legal_moves import end_state_count, legal_moves, order_refusal
 from wsim_core.engine.movement_executor import (
     _steps_to_notation,
     calculate_stern_from_bow,
@@ -200,6 +201,41 @@ def test_end_states_are_distinct_and_counted():
     states = [option_state(option) for option in options]
     assert len(states) == len(set(states))
     assert sum(option.other_orders + 1 for option in options) == len(accepted_orders(game, ship_id))
+
+
+def test_counts_and_shortest_orders_match_every_order_near_the_edge():
+    """Merged and escaped orders are counted as if every canonical order were tried."""
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 3, 3, Facing.SW)
+    game.ships["p1_frigate_1"].battle_sail_speed = 6
+    assert allowance(game, "p1_frigate_1") == 6
+    by_state: dict[tuple, list[str]] = {}
+    for notation in accepted_orders(game, "p1_frigate_1"):
+        by_state.setdefault(end_state(game, "p1_frigate_1", notation), []).append(notation)
+    options = legal_moves(game, "p1_frigate_1")
+    assert any(option.escaped for option in options)
+    assert {option_state(o): (o.notation, o.other_orders + 1) for o in options} == {
+        state: (min(ns, key=notation_key), len(ns)) for state, ns in by_state.items()
+    }
+
+
+@pytest.mark.parametrize("fouled", [False, True])
+def test_high_allowance_is_not_enumerated_in_full(fouled):
+    """Speed 15 in attitude A has 21 million step sequences; the list must not try them all."""
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 12, 10, Facing.SE)
+    ship = game.ships["p1_frigate_1"]
+    ship.battle_sail_speed = 15
+    assert allowance(game, "p1_frigate_1") == 15
+    if fouled:
+        ship.fouled_with = {"p2_frigate_1": 1}
+        game.ships["p2_frigate_1"].fouled_with = {"p1_frigate_1": 1}
+    with patch("wsim_core.engine.legal_moves.order_refusal", wraps=order_refusal) as refusal_calls:
+        count = end_state_count(game, "p1_frigate_1")
+    assert refusal_calls.call_count < 100_000
+    assert count == 1 if fouled else count > 500
 
 
 def test_farthest_bow_comes_first():
