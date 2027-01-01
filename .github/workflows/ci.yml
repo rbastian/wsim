@@ -38,7 +38,7 @@ jobs:
         run: ~/.local/bin/uv run ruff check .
 
       - name: Run ty type check
-        run: ~/.local/bin/ty check wsim_core wsim_api
+        run: ~/.local/bin/ty check wsim_core wsim_api wsim_play
 
   backend-tests:
     name: Backend Tests
