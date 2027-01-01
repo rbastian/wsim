@@ -44,10 +44,27 @@ def create_game(send: Call = call, **body: Any) -> dict:
     return response.json()["state"]
 
 
+def submit_orders(
+    game_id: str, turn: int, orders: dict[str, str], state: dict, send: Call = call
+) -> None:
+    """Submit each side's orders; a ship still fouled in state is ordered not to move."""
+    for side in ("P1", "P2"):
+        side_orders = [
+            {
+                "ship_id": ship_id,
+                "movement_string": "0" if state["ships"][ship_id]["fouled_with"] else move,
+            }
+            for ship_id, move in orders.items()
+            if ship_id.startswith(side.lower())
+        ]
+        response = send(
+            "POST", f"/games/{game_id}/turns/{turn}/orders", {"side": side, "orders": side_orders}
+        )
+        assert response.status_code == 200, response.json()
+
+
 def play(game_id: str, send: Call = call) -> dict:
     """Play TURN_ORDERS, with every broadside and unfouling attempt, and return the game state.
-
-    A ship still fouled when orders are given is ordered not to move.
 
     Fire and unfouling that the rules refuse roll no dice, so the script tries
     every combination and ignores the refusals.
@@ -71,21 +88,7 @@ def play(game_id: str, send: Call = call) -> dict:
             for side in ("P1", "P2"):
                 send("POST", f"/games/{game_id}/turns/{turn}/unfouling/done", {"side": side})
             state = send("GET", f"/games/{game_id}").json()
-        for side in ("P1", "P2"):
-            side_orders = [
-                {
-                    "ship_id": ship_id,
-                    "movement_string": "0" if state["ships"][ship_id]["fouled_with"] else move,
-                }
-                for ship_id, move in orders.items()
-                if ship_id.startswith(side.lower())
-            ]
-            response = send(
-                "POST",
-                f"/games/{game_id}/turns/{turn}/orders",
-                {"side": side, "orders": side_orders},
-            )
-            assert response.status_code == 200, response.json()
+        submit_orders(game_id, turn, orders, state, send)
         response = send("POST", f"/games/{game_id}/turns/{turn}/resolve/movement")
         assert response.status_code == 200, response.json()
         state = response.json()["state"]
@@ -111,7 +114,7 @@ def play(game_id: str, send: Call = call) -> dict:
             break
         send("POST", f"/games/{game_id}/turns/{turn}/resolve/reload")
         state = send("POST", f"/games/{game_id}/turns/{turn}/advance").json()["state"]
-    return send("GET", f"/games/{game_id}").json()
+    return state
 
 
 def event_types(state: dict) -> set[str]:
@@ -194,21 +197,10 @@ def fail(*args: object, **kwargs: object) -> None:
 
 
 class TestFailedRequestKeepsCount:
-    def submit_turn_one(self, game_id: str) -> None:
-        for side in ("P1", "P2"):
-            side_orders = [
-                {"ship_id": ship_id, "movement_string": move}
-                for ship_id, move in TURN_ORDERS[0].items()
-                if ship_id.startswith(side.lower())
-            ]
-            response = call(
-                "POST", f"/games/{game_id}/turns/1/orders", {"side": side, "orders": side_orders}
-            )
-            assert response.status_code == 200
-
     def test_movement_failing_after_collision_rolls(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        game_id = create_game(seed=SEED)["id"]
-        self.submit_turn_one(game_id)
+        state = create_game(seed=SEED)
+        game_id = state["id"]
+        submit_orders(game_id, 1, TURN_ORDERS[0], state)
         fouling_rolls: list[object] = []
         real_apply_fouling = wsim_api.routers.games.apply_fouling
 
@@ -226,8 +218,9 @@ class TestFailedRequestKeepsCount:
         assert get_game_store().get_game(game_id).rolls_used == 0  # type: ignore[union-attr]
 
     def test_fire_failing_after_the_roll(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        game_id = create_game(seed=SEED)["id"]
-        self.submit_turn_one(game_id)
+        state = create_game(seed=SEED)
+        game_id = state["id"]
+        submit_orders(game_id, 1, TURN_ORDERS[0], state)
         response = call("POST", f"/games/{game_id}/turns/1/resolve/movement")
         assert response.status_code == 200
         rolls_before = response.json()["state"]["rolls_used"]

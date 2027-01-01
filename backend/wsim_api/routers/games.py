@@ -46,7 +46,13 @@ from wsim_core.engine.victory import (
 from wsim_core.engine.wind import validate_movement_against_wind
 from wsim_core.models.common import AimPoint, Broadside, GamePhase, LoadState
 from wsim_core.models.events import EventLogEntry
-from wsim_core.models.game import BroadsideTable, Game, PendingBroadside, UnfoulingAttempt
+from wsim_core.models.game import (
+    MAX_SEED,
+    BroadsideTable,
+    Game,
+    PendingBroadside,
+    UnfoulingAttempt,
+)
 from wsim_core.models.orders import ShipOrders, TurnOrders
 from wsim_core.models.ship import Ship
 from wsim_core.serialization.scenario_loader import (
@@ -70,7 +76,7 @@ class CreateGameRequest(BaseModel):
     seed: int | None = Field(
         default=None,
         ge=0,
-        le=2**53 - 1,
+        le=MAX_SEED,
         strict=True,
         description="Dice seed; a game with a seed rolls the same dice for the same play",
     )

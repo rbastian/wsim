@@ -85,6 +85,10 @@ class PendingBroadside(HitResult):
         return {**_OLD_FORMAT_DEFAULTS, **data}
 
 
+# Largest dice seed: the frontend's number type holds every integer up to it exactly
+MAX_SEED = 2**53 - 1
+
+
 class Game(BaseModel):
     """Complete game state.
 
@@ -98,7 +102,7 @@ class Game(BaseModel):
         ge=0, default=0, description="Number of state changes; each change increments it once"
     )
     seed: int | None = Field(
-        default=None, ge=0, le=2**53 - 1, description="Dice seed; None rolls unseeded dice"
+        default=None, ge=0, le=MAX_SEED, description="Dice seed; None rolls unseeded dice"
     )
     rolls_used: int = Field(
         ge=0, default=0, description="Dice the seeded game has rolled; 0 for an unseeded game"
