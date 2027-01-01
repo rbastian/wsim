@@ -35,7 +35,7 @@ from wsim_core.engine.movement_parser import (
 )
 from wsim_core.engine.nations import side_label, side_subject
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
-from wsim_core.engine.rng import create_rng
+from wsim_core.engine.rng import RNG, GameDice, create_rng
 from wsim_core.engine.targeting import get_all_valid_targets, get_ships_in_arc
 from wsim_core.engine.victory import (
     VictoryResult,
@@ -67,6 +67,13 @@ class CreateGameRequest(BaseModel):
     """Request to create a new game."""
 
     scenario_id: str = Field(description="Scenario ID to load")
+    seed: int | None = Field(
+        default=None,
+        ge=0,
+        le=2**53 - 1,
+        strict=True,
+        description="Dice seed; a game with a seed rolls the same dice for the same play",
+    )
 
 
 class CreateGameResponse(BaseModel):
@@ -151,6 +158,7 @@ async def create_game(request: CreateGameRequest) -> CreateGameResponse:
     # Generate game ID and initialize game
     game_id = store.generate_game_id()
     game = initialize_game_from_scenario(scenario, game_id)
+    game.seed = request.seed
 
     # Store game
     try:
@@ -201,8 +209,20 @@ async def delete_game(game_id: str) -> None:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
-def _save_change(game: Game) -> None:
-    """Increment the game's revision once and store it."""
+def _dice(game: Game) -> RNG:
+    """Return the game's dice: an unseeded RNG, or its seeded sequence resumed."""
+    if game.seed is None:
+        return create_rng()
+    return GameDice(game.seed, game.rolls_used)
+
+
+def _save_change(game: Game, dice: RNG | None = None) -> None:
+    """Record the seeded dice rolled, increment the game's revision once and store it.
+
+    The dice count changes only here, so a request that fails keeps the old count.
+    """
+    if isinstance(dice, GameDice):
+        game.rolls_used = dice.rolls_used
     game.revision += 1
     get_game_store().update_game(game)
 
@@ -554,8 +574,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
     # Collect all movement events
     all_events: list[EventLogEntry] = []
 
-    # Create RNG for this resolution (unseeded for normal play)
-    rng = create_rng()
+    rng = _dice(game)
 
     # Parse movement orders. A fouled ship cannot move or turn, whatever its
     # stored order, so its order is neither parsed nor checked. An escaped ship
@@ -681,7 +700,7 @@ async def resolve_movement(game_id: str, turn: int) -> ResolveMovementResponse:
         all_events.extend(_start_combat(game, turn))
 
     # Update game in store
-    _save_change(game)
+    _save_change(game, rng)
 
     return ResolveMovementResponse(state=game, events=all_events)
 
@@ -887,12 +906,13 @@ async def fire_broadside(
     if refusal is not None:
         raise HTTPException(status_code=400, detail=refusal)
 
+    dice = _dice(game)
     hit_result = resolve_broadside_fire(
         firing_ship=firing_ship,
         target_ship=target_ship,
         broadside=broadside,
         aim=aim,
-        rng=create_rng(),
+        rng=dice,
         hit_tables=HitTables(),
     )
 
@@ -937,7 +957,7 @@ async def fire_broadside(
     game.event_log.append(event)
 
     # Update game in store
-    _save_change(game)
+    _save_change(game, dice)
 
     return FireBroadsideResponse(state=game, events=[event])
 
@@ -1386,9 +1406,8 @@ async def attempt_unfouling(
     if request.cut_rigging:
         ship.rigging -= 1
 
-    result = roll_unfouling(
-        ship.id, partner.id, request.cut_rigging, game.ships, create_rng(), turn
-    )
+    dice = _dice(game)
+    result = roll_unfouling(ship.id, partner.id, request.cut_rigging, game.ships, dice, turn)
     game.ships = apply_unfouling(game.ships, result)
     game.unfouling_attempts.append(
         UnfoulingAttempt(
@@ -1398,7 +1417,7 @@ async def attempt_unfouling(
     game.event_log.extend(result.events)
     _end_unfouling_if_finished(game)
 
-    _save_change(game)
+    _save_change(game, dice)
 
     return UnfoulingAttemptResponse(state=game, events=result.events)
 

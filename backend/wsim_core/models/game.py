@@ -97,6 +97,12 @@ class Game(BaseModel):
     revision: int = Field(
         ge=0, default=0, description="Number of state changes; each change increments it once"
     )
+    seed: int | None = Field(
+        default=None, ge=0, le=2**53 - 1, description="Dice seed; None rolls unseeded dice"
+    )
+    rolls_used: int = Field(
+        ge=0, default=0, description="Dice the seeded game has rolled; 0 for an unseeded game"
+    )
 
     # Game state
     turn_number: int = Field(ge=1, default=1, description="Current turn number")
