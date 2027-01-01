@@ -23,6 +23,8 @@ SHIPS = ("p1_sloop_1", "p1_sloop_2", "p2_sloop_1", "p2_sloop_2")
 # Found by trial: with SEED, every ship sailing 3 each turn gives a collision with
 # a fouling roll and broadside fire on turn 1, and unfouling attempts on turn 2.
 TURN_ORDERS: list[dict[str, str]] = [dict.fromkeys(SHIPS, "3")] * 3
+# A broadside that the rules allow after turn 1's movement with SEED.
+FIRE = {"ship_id": "p1_sloop_1", "broadside": "R", "target_ship_id": "p2_sloop_1", "aim": "hull"}
 
 Call = Callable[..., Any]
 
@@ -196,7 +198,7 @@ def fail(*args: object, **kwargs: object) -> None:
     raise HTTPException(status_code=500, detail="forced failure")
 
 
-class TestFailedRequestKeepsCount:
+class TestFailedRequests:
     def test_movement_failing_after_collision_rolls(self, monkeypatch: pytest.MonkeyPatch) -> None:
         state = create_game(seed=SEED)
         game_id = state["id"]
@@ -227,16 +229,7 @@ class TestFailedRequestKeepsCount:
         assert rolls_before > 0
         monkeypatch.setattr("wsim_api.routers.games.broadside_fire_summary", fail)
 
-        response = call(
-            "POST",
-            f"/games/{game_id}/turns/1/combat/fire",
-            {
-                "ship_id": "p1_sloop_1",
-                "broadside": "R",
-                "target_ship_id": "p2_sloop_1",
-                "aim": "hull",
-            },
-        )
+        response = call("POST", f"/games/{game_id}/turns/1/combat/fire", FIRE)
 
         assert response.status_code == 500
         assert get_game_store().get_game(game_id).rolls_used == rolls_before  # type: ignore[union-attr]
@@ -245,22 +238,18 @@ class TestFailedRequestKeepsCount:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The count moves with the in-memory state, so a failed save reuses no die."""
-        fire = {
-            "ship_id": "p1_sloop_1",
-            "broadside": "R",
-            "target_ship_id": "p2_sloop_1",
-            "aim": "hull",
-        }
 
         def fire_once(game_id: str) -> tuple[int, dict]:
-            response = call("POST", f"/games/{game_id}/turns/1/combat/fire", fire)
+            response = call("POST", f"/games/{game_id}/turns/1/combat/fire", FIRE)
             assert response.status_code == 200, response.json()
             fired = response.json()["state"]
             return fired["rolls_used"], fired["ships"]
 
         reference = create_game(seed=SEED)
         submit_orders(reference["id"], 1, TURN_ORDERS[0], reference)
-        moved = call("POST", f"/games/{reference['id']}/turns/1/resolve/movement").json()["state"]
+        response = call("POST", f"/games/{reference['id']}/turns/1/resolve/movement")
+        assert response.status_code == 200, response.json()
+        moved_rolls = response.json()["state"]["rolls_used"]
         expected = fire_once(reference["id"])
 
         store = PersistentGameStore(save_directory=tmp_path)
@@ -268,14 +257,12 @@ class TestFailedRequestKeepsCount:
         state = create_game(seed=SEED)
         game_id = state["id"]
         submit_orders(game_id, 1, TURN_ORDERS[0], state)
-        real_save_game = store._persistence.save_game
-        monkeypatch.setattr(store._persistence, "save_game", fail)
-
-        response = call("POST", f"/games/{game_id}/turns/1/resolve/movement")
+        with monkeypatch.context() as patch:
+            patch.setattr(store._persistence, "save_game", fail)
+            response = call("POST", f"/games/{game_id}/turns/1/resolve/movement")
 
         assert response.status_code == 500
-        assert store.get_game(game_id).rolls_used == moved["rolls_used"]  # type: ignore[union-attr]
-        monkeypatch.setattr(store._persistence, "save_game", real_save_game)
+        assert store.get_game(game_id).rolls_used == moved_rolls  # type: ignore[union-attr]
         assert fire_once(game_id) == expected
 
 
