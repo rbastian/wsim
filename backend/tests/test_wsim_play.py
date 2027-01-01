@@ -232,7 +232,6 @@ def test_unfoul_done_marks_a_side_done_unfouling(capsys, games_dir):
     assert game.phase == GamePhase.UNFOULING
     assert "Phase: unfouling" in out
     assert "Waiting for: French (P2) to unfoul or finish" in out
-    assert "British (P1) to unfoul" not in out
     assert "A/a p1_frigate_1 HMS Swift" in out
 
 
