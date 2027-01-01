@@ -144,66 +144,64 @@ def _arcs(game: Game, ship: Ship) -> list[ArcEntry]:
     return entries
 
 
-def _end_states(game: Game, ship: Ship) -> dict[tuple, tuple[Ship, str, int]]:
+# The ship after an order, the order's steps, its notation, and how many orders it stands for
+_Reach = tuple[Ship, tuple[MovementActionType, ...], str, int]
+
+
+def _merge(found: dict[tuple, _Reach], key: tuple, reach: _Reach) -> None:
+    """Add the orders of reach to found[key], keeping the shortest of the two orders."""
+    if key in found:
+        kept = min(found[key], reach, key=lambda r: _shortest_key(r[2]))
+        reach = (*kept[:3], found[key][3] + reach[3])
+    found[key] = reach
+
+
+def _end_states(game: Game, ship: Ship) -> dict[tuple, _Reach]:
     """Each end state of the ship's legal orders: the ship there, the shortest order
     that reaches it, and how many canonical orders reach it.
 
     The canonical orders are the step sequences of up to the allowance (one free
     turn when it is 0), plus '0'. They are walked one step at a time. A refused
     order refuses every order that starts with it, so it is not extended. Orders
-    that reach the same position with the same facing, the same straight stretch
-    and the same last step are merged: the wind and map rules treat their
-    extensions alike, and the shorter of them stays shorter when extended. An
-    order that sails off the map drops its later steps, so it stands for itself
-    and every order that starts with it.
+    that reach the same position with the same facing and the same straight
+    stretch are merged (a stretch of 0 means the last step was a turn): the wind
+    and map rules treat their extensions alike, and the shorter of them stays
+    shorter when extended. An order that sails off the map drops its later
+    steps, so it stands for itself and every order that starts with it.
     """
     max_steps = max(
         1,
         attitude_allowance(wind_attitude(ship.facing, game.wind_direction), ship.battle_sail_speed),
     )
-    ends: dict[tuple, tuple[Ship, str, int]] = {}
+    ends: dict[tuple, _Reach] = {}
 
-    def record(after: Ship, notation: str, count: int) -> None:
-        key = (after.bow_hex, after.stern_hex, after.facing, after.escaped)
-        if key in ends:
-            _, best, total = ends[key]
-            notation = min(best, notation, key=_shortest_key)
-            count += total
-        ends[key] = (after, notation, count)
+    def record(reach: _Reach) -> None:
+        after = reach[0]
+        _merge(ends, (after.bow_hex, after.stern_hex, after.facing, after.escaped), reach)
 
-    record(ship, "0", 1)
-    # state -> (the ship there, steps of the shortest order, number of orders)
-    layer: dict[tuple, tuple[Ship, tuple[MovementActionType, ...], int]] = {
-        (ship.bow_hex, ship.facing, 0, False): (ship, (), 1)
-    }
+    record((ship, (), "0", 1))
+    # state (bow, facing, straight stretch) -> the orders that reach it
+    layer: dict[tuple, _Reach] = {(ship.bow_hex, ship.facing, 0): (ship, (), "0", 1)}
     for used in range(1, max_steps + 1):
         extensions = sum(3**rest for rest in range(max_steps - used + 1))
-        next_layer: dict[tuple, tuple[Ship, tuple[MovementActionType, ...], int]] = {}
-        for (_, _, stretch, _), (here, steps, count) in layer.items():
+        next_layer: dict[tuple, _Reach] = {}
+        for (_, _, stretch), (here, steps, _, count) in layer.items():
             for step in _STEPS:
                 longer = (*steps, step)
-                if order_refusal(game, ship, _steps_to_notation(list(longer))) is not None:
+                notation = _steps_to_notation(list(longer))
+                if order_refusal(game, ship, notation) is not None:
                     continue
                 after = _take_step(
                     here, step, 0, game.map_width, game.map_height, check_speed=False
                 )
                 if after.escaped:
-                    record(after, _steps_to_notation(list(longer)), count * extensions)
+                    record((after, longer, notation, count * extensions))
                     continue
                 forward = step == MovementActionType.MOVE_FORWARD
-                state = (after.bow_hex, after.facing, stretch + 1 if forward else 0, not forward)
-                if state in next_layer:
-                    _, best, total = next_layer[state]
-                    if _shortest_key(_steps_to_notation(list(best))) < _shortest_key(
-                        _steps_to_notation(list(longer))
-                    ):
-                        longer = best
-                    count_here = count + total
-                else:
-                    count_here = count
-                next_layer[state] = (after, longer, count_here)
-        for after, steps, count in next_layer.values():
-            record(after, _steps_to_notation(list(steps)), count)
+                state = (after.bow_hex, after.facing, stretch + 1 if forward else 0)
+                _merge(next_layer, state, (after, longer, notation, count))
+        for reach in next_layer.values():
+            record(reach)
         layer = next_layer
     return ends
 
@@ -233,9 +231,9 @@ def legal_moves(game: Game, ship_id: str) -> list[MoveOption]:
             other_orders=count - 1,
             arcs=[] if after.escaped else _arcs(game, after),
             drift_warning=ship.turns_without_bow_advance >= 1
-            and not any(char.isdigit() and char != "0" for char in notation),
+            and parse_movement(notation).total_forward_hexes == 0,
         )
-        for after, notation, count in _end_states(game, ship).values()
+        for after, _, notation, count in _end_states(game, ship).values()
     ]
     return sorted(
         options,
