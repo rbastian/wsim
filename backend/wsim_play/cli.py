@@ -277,15 +277,13 @@ def _map_lines(game: Game) -> list[str]:
     legend = []
     for index, ship in enumerate(game.ships.values()):
         letter = _letter(index)
-        if ship.escaped:  # movement leaves its last coordinates, which other ships may now hold
-            legend.append(
-                f"  {letter}/{letter.lower()} {ship.id} {ship.name} (escaped, off the map)"
-            )
-            continue
-        for hex_, mark in ((ship.stern_hex, letter.lower()), (ship.bow_hex, letter)):
-            if hex_.row < game.map_height and hex_.col < game.map_width:
-                cells[hex_.row][hex_.col] = f"{mark} "
-        legend.append(f"  {letter}/{letter.lower()} {ship.id} {ship.name}")
+        # Movement leaves an escaped ship's last coordinates, which other ships may now hold.
+        if not ship.escaped:
+            for hex_, mark in ((ship.stern_hex, letter.lower()), (ship.bow_hex, letter)):
+                if hex_.row < game.map_height and hex_.col < game.map_width:
+                    cells[hex_.row][hex_.col] = f"{mark} "
+        suffix = " (escaped, off the map)" if ship.escaped else ""
+        legend.append(f"  {letter}/{letter.lower()} {ship.id} {ship.name}{suffix}")
     header = [" "] * (game.map_width * 2)
     for col in range(0, game.map_width, 5):
         for offset, digit in enumerate(str(col)):
@@ -553,22 +551,19 @@ def _prepare_games_dir(games_dir: Path) -> None:
 
 
 def _open_store(games_dir: Path) -> PersistentGameStore:
-    """The store of the games directory; exit 3 if a saved game failed to load.
+    """The store of the games directory; exit 3 if a saved game cannot be loaded.
 
-    PersistentGameStore drops every saved game when one fails to load, so a short count
-    means a failure; loading each game again finds the file for the message.
+    PersistentGameStore drops every saved game when one fails to load and hides the error,
+    so each file is loaded here first.
     """
-    store = PersistentGameStore(save_directory=games_dir, auto_load=True)
     persistence = GamePersistence(games_dir)
-    game_ids = persistence.list_saved_games()
-    if len(store.list_games()) != len(game_ids):
-        for game_id in game_ids:
-            try:
-                persistence.load_game(game_id)
-            except Exception as e:
-                path = games_dir / f"{game_id}.json"
-                raise CliError(EXIT_ERROR, f"Cannot load saved game {path}: {e}") from e
-    return store
+    for game_id in persistence.list_saved_games():
+        try:
+            persistence.load_game(game_id)
+        except Exception as e:
+            path = games_dir / f"{game_id}.json"
+            raise CliError(EXIT_ERROR, f"Cannot load saved game {path}: {e}") from e
+    return PersistentGameStore(save_directory=games_dir, auto_load=True)
 
 
 def _run(args: argparse.Namespace) -> Output:
