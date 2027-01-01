@@ -212,3 +212,6 @@ __marimo__/
 # Installed loop harness; only project.md is shared
 .loop/*
 !.loop/project.md
+
+# wsim-play games directory
+backend/.wsim-play/

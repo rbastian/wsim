@@ -9,6 +9,7 @@ A digital implementation of the classic naval combat board game *Wooden Ships & 
 - [Quick Start](#quick-start)
 - [Development Setup](#development-setup)
 - [How to Play](#how-to-play)
+- [Playing from the command line](#playing-from-the-command-line)
 - [Game Rules Summary](#game-rules-summary)
 - [Accessibility](#accessibility)
 - [Running Tests](#running-tests)
@@ -302,6 +303,27 @@ Victory conditions vary by scenario:
 - **First Side Struck Two Ships** - First side to lose 2 ships loses
 
 The game will announce the winner when victory conditions are met.
+
+## Playing from the command line
+
+`wsim-play` plays a game one action at a time from a terminal, for example for an agent. It runs the same API routes as the web UI, in-process, and keeps each game as a JSON file between calls. Run it from `backend/`:
+
+```bash
+cd backend
+uv run wsim-play scenarios                       # list the scenario ids
+uv run wsim-play new mvp_frigate_duel_v1 --seed 1  # create a game; prints its id and the board
+uv run wsim-play state <game>                    # show the game
+uv run wsim-play orders <game> P1 p1_frigate_1=L1R1
+uv run wsim-play ready <game> P1
+uv run wsim-play fire <game> p1_frigate_1 R p2_frigate_1 hull
+uv run wsim-play done <game> P1                  # this side is done firing
+uv run wsim-play unfoul <game> <ship> <partner> [--cut-rigging]
+uv run wsim-play unfoul-done <game> P1
+uv run wsim-play games                           # list the saved games
+uv run wsim-play log <game> [--turn N]           # the event log
+```
+
+Sides are `P1` and `P2`, and ships are named by their ids, which the board shows. After each command, the phases that need no decision run by themselves: movement resolves when both sides are ready, a side with nothing to fire at is marked done, and the next turn starts after combat. `--json` prints one JSON object instead of text. Games are kept in `backend/.wsim-play/`, or in the directory that `--games-dir` or `WSIM_PLAY_DIR` names. The exit code is 0 on success, 1 for a usage error or an unknown game, 2 when the rules refuse the action, and 3 for any other error.
 
 ## Game Rules Summary
 
