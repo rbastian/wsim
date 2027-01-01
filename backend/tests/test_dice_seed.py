@@ -241,6 +241,21 @@ class TestFailedRequestKeepsCount:
         assert response.status_code == 500
         assert get_game_store().get_game(game_id).rolls_used == rolls_before  # type: ignore[union-attr]
 
+    def test_movement_failing_to_save(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store = PersistentGameStore(save_directory=tmp_path)
+        monkeypatch.setattr(wsim_api.store, "_game_store", store)
+        state = create_game(seed=SEED)
+        game_id = state["id"]
+        submit_orders(game_id, 1, TURN_ORDERS[0], state)
+        monkeypatch.setattr(store._persistence, "save_game", fail)
+
+        response = call("POST", f"/games/{game_id}/turns/1/resolve/movement")
+
+        assert response.status_code == 500
+        assert store.get_game(game_id).rolls_used == 0  # type: ignore[union-attr]
+
 
 class TestOldSave:
     def test_save_without_seed_and_rolls_used_loads_and_plays(

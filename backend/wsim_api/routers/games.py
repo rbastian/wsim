@@ -225,12 +225,18 @@ def _dice(game: Game) -> RNG:
 def _save_change(game: Game, dice: RNG | None = None) -> None:
     """Record the seeded dice rolled, increment the game's revision once and store it.
 
-    The dice count changes only here, so a request that fails keeps the old count.
+    The dice count changes only here, and is put back if the save fails, so a
+    request that fails keeps the old count.
     """
+    rolls_before = game.rolls_used
     if isinstance(dice, GameDice):
         game.rolls_used = dice.rolls_used
     game.revision += 1
-    get_game_store().update_game(game)
+    try:
+        get_game_store().update_game(game)
+    except BaseException:
+        game.rolls_used = rolls_before
+        raise
 
 
 def _is_no_movement(movement_string: str) -> bool:
