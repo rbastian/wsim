@@ -16,7 +16,7 @@ from ..models.game import Game
 from ..models.hex import HexCoord
 from ..models.ship import Ship
 from .arc import hex_distance
-from .combat import can_fire_broadside
+from .combat import can_fire_broadside, get_legal_targets
 from .movement_executor import (
     MovementExecutionError,
     _steps_to_notation,
@@ -125,32 +125,33 @@ def _shortest_key(notation: str) -> tuple[int, int, str]:
 def _arcs(game: Game, ship: Ship) -> list[ArcEntry]:
     """Enemy ships in the battle inside each broadside arc, enemies holding still.
 
-    The legal targets are the closest of these (get_legal_targets' rule), when
-    the broadside can fire.
+    A ship is a legal target when the broadside can fire and get_legal_targets
+    (the closest-target rule) allows a shot at it.
     """
-    others = [other for other in game.ships.values() if other.id != ship.id and not other.escaped]
+    ships = {**game.ships, ship.id: ship}
+    others = [other for other in ships.values() if other.id != ship.id and not other.escaped]
+    bounds = {"map_width": game.map_width, "map_height": game.map_height}
     entries = []
     for broadside in Broadside:
+        legal = (
+            {
+                target.id
+                for target in get_legal_targets(ship, ships, broadside, MAX_ARC_RANGE, **bounds)
+            }
+            if can_fire_broadside(ship, broadside)
+            else set()
+        )
         in_arc = [
             info
-            for info in get_ships_in_arc(
-                ship,
-                others,
-                broadside,
-                MAX_ARC_RANGE,
-                map_width=game.map_width,
-                map_height=game.map_height,
-            )
+            for info in get_ships_in_arc(ship, others, broadside, MAX_ARC_RANGE, **bounds)
             if info.ship.side != ship.side and info.ship.in_battle
         ]
-        closest = min((info.distance for info in in_arc), default=None)
-        can_fire = can_fire_broadside(ship, broadside)
         entries.extend(
             ArcEntry(
                 broadside=broadside,
                 ship_id=info.ship.id,
                 range=info.distance,
-                legal_target=can_fire and info.distance == closest,
+                legal_target=info.ship.id in legal,
             )
             for info in in_arc
         )

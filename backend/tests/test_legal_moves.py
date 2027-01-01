@@ -97,6 +97,21 @@ def candidate_orders(max_steps: int) -> list[str]:
     return sorted(notations)
 
 
+def notation_key(notation: str) -> tuple[int, int, str]:
+    """Fewest characters, then fewest turns, then alphabetical."""
+    return len(notation), sum(c in "LR" for c in notation), notation
+
+
+def accepted_orders(game: Game, ship_id: str) -> list[str]:
+    """The canonical orders up to the allowance that order_refusal accepts."""
+    ship = game.ships[ship_id]
+    return [
+        n
+        for n in candidate_orders(allowance(game, ship_id))
+        if order_refusal(game, ship, n) is None
+    ]
+
+
 def allowance(game: Game, ship_id: str) -> int:
     ship = game.ships[ship_id]
     return attitude_allowance(
@@ -184,27 +199,14 @@ def test_end_states_are_distinct_and_counted():
     options = legal_moves(game, ship_id)
     states = [option_state(option) for option in options]
     assert len(states) == len(set(states))
-    accepted = [
-        n
-        for n in candidate_orders(allowance(game, ship_id))
-        if order_refusal(game, game.ships[ship_id], n) is None
-    ]
-    assert sum(option.other_orders + 1 for option in options) == len(accepted)
+    assert sum(option.other_orders + 1 for option in options) == len(accepted_orders(game, ship_id))
 
 
 def test_farthest_bow_comes_first():
     game = new_game()
     start = game.ships["p1_frigate_1"].bow_hex
     options = legal_moves(game, "p1_frigate_1")
-    keys = [
-        (
-            -hex_distance(start, o.bow),
-            len(o.notation),
-            sum(c in "LR" for c in o.notation),
-            o.notation,
-        )
-        for o in options
-    ]
+    keys = [(-hex_distance(start, o.bow), notation_key(o.notation)) for o in options]
     assert keys == sorted(keys)
     assert options[-1].notation in ("0", "L", "R")
 
@@ -216,12 +218,10 @@ def test_shortest_notation_is_listed():
     for option in legal_moves(game, "p1_frigate_1"):
         same = [
             n
-            for n in candidate_orders(allowance(game, "p1_frigate_1"))
-            if order_refusal(game, game.ships["p1_frigate_1"], n) is None
-            and end_state(game, "p1_frigate_1", n) == option_state(option)
+            for n in accepted_orders(game, "p1_frigate_1")
+            if end_state(game, "p1_frigate_1", n) == option_state(option)
         ]
-        best = min(same, key=lambda n: (len(n), sum(c in "LR" for c in n), n))
-        assert option.notation == best
+        assert option.notation == min(same, key=notation_key)
 
 
 def test_drift_warning_when_the_bow_does_not_move():

@@ -66,12 +66,12 @@ class Output:
     auto_steps: list[dict[str, Any]] = field(default_factory=list)
     items: list[dict[str, Any]] | None = None
     lines: list[str] = field(default_factory=list)
-    extra: dict[str, Any] = field(default_factory=dict)
-    payload: dict[str, Any] | None = None
+    move_counts: dict[str, int] = field(default_factory=dict)
+    payload: dict[str, Any] | None = None  # replaces the JSON below when set
 
     def to_json(self) -> dict[str, Any]:
         if self.payload is not None:
-            return {"command": self.command, **self.payload}
+            return self.payload
         data: dict[str, Any] = {
             "command": self.command,
             "game_id": self.game_id,
@@ -82,7 +82,6 @@ class Output:
         }
         if self.items is not None:
             data["items"] = self.items
-        data.update(self.extra)
         return data
 
 
@@ -246,7 +245,7 @@ def _move_line(option: MoveOption) -> str:
 # The text view
 
 
-def render_view(api: Api, game: Game) -> list[str]:
+def render_view(api: Api, game: Game, counts: dict[str, int]) -> list[str]:
     """The text view of a game: header, ships, map and, in combat, the broadsides."""
     turn = f"Turn {game.turn_number}"
     if game.turn_limit is not None:
@@ -260,7 +259,6 @@ def render_view(api: Api, game: Game) -> list[str]:
     ]
     for index, ship in enumerate(game.ships.values()):
         lines.extend(_ship_lines(game, _letter(index), ship))
-    counts = move_counts(game)
     if counts:
         lines.extend(["", "Orders to give (distinct end states):"])
         lines.extend(
@@ -410,7 +408,8 @@ def _game_output(
         out.lines.extend(_event_lines(step["events"]))
     if out.lines:
         out.lines.append("")
-    out.lines.extend(render_view(api, game))
+    out.move_counts = move_counts(game)
+    out.lines.extend(render_view(api, game, out.move_counts))
     return out
 
 
@@ -468,7 +467,7 @@ def cmd_games(api: Api, args: argparse.Namespace) -> Output:
 
 def cmd_state(api: Api, args: argparse.Namespace) -> Output:
     out = _game_output(api, "state", args.game)
-    out.extra["move_counts"] = move_counts(Game.model_validate(out.state))
+    out.payload = {**out.to_json(), "move_counts": out.move_counts}
     return out
 
 
@@ -489,6 +488,7 @@ def cmd_moves(api: Api, args: argparse.Namespace) -> Output:
         MOVES_NOTE,
     ]
     payload = {
+        "command": "moves",
         "game_id": args.game,
         "ship_id": args.ship,
         "moves": [option.model_dump(mode="json") for option in options],

@@ -6,7 +6,8 @@ from pathlib import Path
 
 from wsim_core.models.common import GamePhase
 from wsim_core.models.game import Game
-from wsim_play import cli
+
+from .test_wsim_play import run
 
 SCENARIO = "mvp_two_ship_line_battle_v1"
 SEED = 1
@@ -25,8 +26,7 @@ class Player:
 
     def text(self, *args: str) -> str:
         self.commands.append(list(args))
-        code = cli.main(["--games-dir", str(self.games_dir), *args])
-        out, err = self.capsys.readouterr()
+        code, out, err = run(self.capsys, self.games_dir, *args)
         assert code == 0, f"wsim-play {' '.join(args)} refused: {err}"
         return out
 
