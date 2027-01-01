@@ -241,20 +241,42 @@ class TestFailedRequestKeepsCount:
         assert response.status_code == 500
         assert get_game_store().get_game(game_id).rolls_used == rolls_before  # type: ignore[union-attr]
 
-    def test_movement_failing_to_save(
+    def test_fire_after_a_failed_save_uses_fresh_dice(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The count moves with the in-memory state, so a failed save reuses no die."""
+        fire = {
+            "ship_id": "p1_sloop_1",
+            "broadside": "R",
+            "target_ship_id": "p2_sloop_1",
+            "aim": "hull",
+        }
+
+        def fire_once(game_id: str) -> tuple[int, dict]:
+            response = call("POST", f"/games/{game_id}/turns/1/combat/fire", fire)
+            assert response.status_code == 200, response.json()
+            fired = response.json()["state"]
+            return fired["rolls_used"], fired["ships"]
+
+        reference = create_game(seed=SEED)
+        submit_orders(reference["id"], 1, TURN_ORDERS[0], reference)
+        moved = call("POST", f"/games/{reference['id']}/turns/1/resolve/movement").json()["state"]
+        expected = fire_once(reference["id"])
+
         store = PersistentGameStore(save_directory=tmp_path)
         monkeypatch.setattr(wsim_api.store, "_game_store", store)
         state = create_game(seed=SEED)
         game_id = state["id"]
         submit_orders(game_id, 1, TURN_ORDERS[0], state)
+        real_save_game = store._persistence.save_game
         monkeypatch.setattr(store._persistence, "save_game", fail)
 
         response = call("POST", f"/games/{game_id}/turns/1/resolve/movement")
 
         assert response.status_code == 500
-        assert store.get_game(game_id).rolls_used == 0  # type: ignore[union-attr]
+        assert store.get_game(game_id).rolls_used == moved["rolls_used"]  # type: ignore[union-attr]
+        monkeypatch.setattr(store._persistence, "save_game", real_save_game)
+        assert fire_once(game_id) == expected
 
 
 class TestOldSave:
