@@ -107,3 +107,33 @@ def create_rng(seed: int | None = None) -> RNG:
     if seed is not None:
         return SeededRNG(seed)
     return UnseededRNG()
+
+
+class GameDice(RNG):
+    """A seeded game's dice: they resume its sequence and count each die rolled.
+
+    Every die the engine rolls is a d6, so skipping ``rolls_used`` d6 rolls puts
+    the sequence exactly where an uninterrupted RNG would be.
+    """
+
+    def __init__(self, seed: int, rolls_used: int):
+        """Start at the die after the ``rolls_used`` dice the game has already rolled."""
+        self._rng = SeededRNG(seed)
+        for _ in range(rolls_used):
+            self._rng.roll_d6()
+        self.rolls_used = rolls_used
+
+    def roll_d6(self) -> int:
+        """Roll a single six-sided die and count it."""
+        self.rolls_used += 1
+        return self._rng.roll_d6()
+
+    def roll_2d6(self) -> tuple[int, int]:
+        """Roll two six-sided dice and count them."""
+        return (self.roll_d6(), self.roll_d6())
+
+    def roll_dice(self, n: int, sides: int = 6) -> list[int]:
+        """Roll n six-sided dice; other dice would break replay, so they are refused."""
+        if sides != 6:
+            raise ValueError(f"Game dice replay only d6 rolls, not d{sides}")
+        return [self.roll_d6() for _ in range(n)]

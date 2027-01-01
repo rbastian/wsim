@@ -135,6 +135,8 @@ export interface Game {
   id: string;
   scenario_id: string;
   revision: number;
+  seed: number | null;
+  rolls_used: number;
   turn_number: number;
   phase: GamePhase;
   map_width: number;
@@ -226,6 +228,7 @@ export interface ScenarioInfo {
 // API request/response types
 export interface CreateGameRequest {
   scenario_id: string;
+  seed?: number | null;
 }
 
 export interface CreateGameResponse {
