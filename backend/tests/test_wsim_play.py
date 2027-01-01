@@ -10,6 +10,7 @@ import pytest
 
 import wsim_api.store as store_module
 from wsim_api.persistent_store import PersistentGameStore
+from wsim_core.engine.legal_moves import legal_moves
 from wsim_core.models.common import Facing, GamePhase, LoadState
 from wsim_core.models.game import Game
 from wsim_core.models.hex import HexCoord
@@ -362,6 +363,9 @@ def test_auto_loop_stops_when_the_game_ends(capsys, games_dir):
         ["state", "no-such-game"],
         ["log", "no-such-game"],
         ["ready", "no-such-game", "P1"],
+        ["moves", "no-such-game", P1_SHIP],
+        ["moves", "{game}", "no_such_ship"],
+        ["moves", "{game}"],
     ],
 )
 def test_usage_errors_exit_1(capsys, games_dir, args):
@@ -577,3 +581,91 @@ def test_main_restores_the_global_store(capsys, games_dir):
     new_game(capsys, games_dir)
     run(capsys, games_dir, "state", "no-such-game")
     assert store_module._game_store is before
+
+
+# wsim-play moves (wsim-5fi)
+
+MOVES_NOTE = "Collisions with moving ships are not predicted."
+
+
+def test_moves_lists_each_end_state(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    code, out, err = run(capsys, games_dir, "moves", game_id, P1_SHIP)
+    assert code == 0, err
+    game = stored(games_dir, game_id)
+    options = legal_moves(game, P1_SHIP)
+    lines = out.strip().splitlines()
+    assert lines[-1] == MOVES_NOTE
+    for option in options:
+        assert any(line.split()[0] == option.notation for line in lines), option.notation
+    assert "bow (3,3) stern" in out
+
+
+def test_moves_shows_drift_warning_and_arcs(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    game = place_in_range(games_dir, game_id, GamePhase.PLANNING)
+    game.ships[P1_SHIP].turns_without_bow_advance = 1
+    save(games_dir, game)
+    code, out, err = run(capsys, games_dir, "moves", game_id, P1_SHIP)
+    assert code == 0, err
+    hold = next(line for line in out.splitlines() if line.split()[0] == "0")
+    assert "may drift downwind" in hold
+    assert f"R: {P2_SHIP} range 2 (legal target)" in hold
+
+
+def test_moves_works_in_any_phase_for_either_side(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    place_in_range(games_dir, game_id, GamePhase.COMBAT)
+    code, out, err = run(capsys, games_dir, "moves", game_id, P2_SHIP)
+    assert code == 0, err
+    assert MOVES_NOTE in out
+
+
+def test_moves_json_has_the_design_keys(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    code, data = run_json(capsys, games_dir, "moves", game_id, P1_SHIP)
+    assert code == 0
+    assert set(data) == {"command", "game_id", "ship_id", "moves", "note"}
+    assert data["command"] == "moves"
+    assert data["game_id"] == game_id
+    assert data["ship_id"] == P1_SHIP
+    assert data["note"] == MOVES_NOTE
+    expected = legal_moves(stored(games_dir, game_id), P1_SHIP)
+    assert data["moves"] == [option.model_dump(mode="json") for option in expected]
+    assert set(data["moves"][0]) == {
+        "notation",
+        "bow",
+        "stern",
+        "facing",
+        "escaped",
+        "attitude",
+        "other_orders",
+        "arcs",
+        "drift_warning",
+    }
+
+
+def test_state_in_planning_counts_end_states(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    game = stored(games_dir, game_id)
+    counts = {ship_id: len(legal_moves(game, ship_id)) for ship_id in (P1_SHIP, P2_SHIP)}
+    code, out, err = run(capsys, games_dir, "state", game_id)
+    assert code == 0, err
+    for ship_id, count in counts.items():
+        assert f"{ship_id}: {count} end states (wsim-play moves {game_id} {ship_id})" in out
+    code, data = run_json(capsys, games_dir, "state", game_id)
+    assert code == 0
+    assert data["move_counts"] == counts
+
+
+def test_state_counts_only_sides_still_to_order(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    run(capsys, games_dir, "orders", game_id, "P1", f"{P1_SHIP}=1")
+    code, data = run_json(capsys, games_dir, "state", game_id)
+    assert code == 0
+    assert set(data["move_counts"]) == {P2_SHIP}
+    place_in_range(games_dir, game_id, GamePhase.COMBAT)
+    code, out, _ = run(capsys, games_dir, "state", game_id)
+    assert "end states" not in out
+    code, data = run_json(capsys, games_dir, "state", game_id)
+    assert data["move_counts"] == {}

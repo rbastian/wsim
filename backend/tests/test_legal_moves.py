@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from wsim_api.main import app
 from wsim_api.store import get_game_store
+from wsim_core.engine.arc import hex_distance
 from wsim_core.engine.combat import can_fire_broadside, get_legal_targets
 from wsim_core.engine.legal_moves import legal_moves, order_refusal
 from wsim_core.engine.movement_executor import (
@@ -191,6 +192,23 @@ def test_end_states_are_distinct_and_counted():
     assert sum(option.other_orders + 1 for option in options) == len(accepted)
 
 
+def test_farthest_bow_comes_first():
+    game = new_game()
+    start = game.ships["p1_frigate_1"].bow_hex
+    options = legal_moves(game, "p1_frigate_1")
+    keys = [
+        (
+            -hex_distance(start, o.bow),
+            len(o.notation),
+            sum(c in "LR" for c in o.notation),
+            o.notation,
+        )
+        for o in options
+    ]
+    assert keys == sorted(keys)
+    assert options[-1].notation in ("0", "L", "R")
+
+
 def test_shortest_notation_is_listed():
     game = new_game()
     game.wind_direction = WindDirection.N
@@ -277,4 +295,15 @@ def test_arc_ranges_and_unloaded_broadside():
     hold = next(option for option in legal_moves(game, "p1_frigate_1") if option.notation == "0")
     assert [(e.broadside, e.ship_id, e.range, e.legal_target) for e in hold.arcs] == [
         (Broadside.R, "p2_frigate_1", 2, False)
+    ]
+
+
+def test_end_state_on_a_ship_that_holds_still_has_range_0():
+    game = new_game()
+    place(game, "p1_frigate_1", 10, 10, Facing.N)
+    place(game, "p2_frigate_1", 12, 10, Facing.N)
+    option = next(o for o in legal_moves(game, "p1_frigate_1") if o.notation == "R1R1")
+    assert option.bow == game.ships["p2_frigate_1"].bow_hex
+    assert [(e.broadside, e.ship_id, e.range) for e in option.arcs] == [
+        (Broadside.R, "p2_frigate_1", 0)
     ]

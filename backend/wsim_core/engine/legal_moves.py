@@ -15,7 +15,8 @@ from ..models.common import Broadside, Facing
 from ..models.game import Game
 from ..models.hex import HexCoord
 from ..models.ship import Ship
-from .combat import can_fire_broadside, get_legal_targets
+from .arc import hex_distance
+from .combat import can_fire_broadside
 from .movement_executor import (
     MovementExecutionError,
     _steps_to_notation,
@@ -46,7 +47,9 @@ class ArcEntry(BaseModel):
 
     broadside: Broadside = Field(description="The broadside whose arc holds the ship")
     ship_id: str = Field(description="The enemy ship in the arc")
-    range: int = Field(ge=1, le=MAX_ARC_RANGE, description="Range to the enemy ship")
+    range: int = Field(
+        ge=0, le=MAX_ARC_RANGE, description="Range to the enemy ship; 0 when they share a hex"
+    )
     legal_target: bool = Field(
         description="The broadside is loaded and the closest-target rule allows a shot"
     )
@@ -102,7 +105,7 @@ def order_refusal(game: Game, ship: Ship, notation: str) -> str | None:
     return None
 
 
-def _candidates(ship: Ship, allowance: int) -> list[str]:
+def _candidates(allowance: int) -> list[str]:
     """Canonical orders up to the allowance; with no allowance, '0' and one free turn."""
     if allowance == 0:
         return ["0", "L", "R"]
@@ -120,75 +123,95 @@ def _shortest_key(notation: str) -> tuple[int, int, str]:
 
 
 def _arcs(game: Game, ship: Ship) -> list[ArcEntry]:
-    """Enemy ships in the battle inside each broadside arc, enemies holding still."""
-    ships = {**game.ships, ship.id: ship}
-    bounds = {"map_width": game.map_width, "map_height": game.map_height}
+    """Enemy ships in the battle inside each broadside arc, enemies holding still.
+
+    The legal targets are the closest of these (get_legal_targets' rule), when
+    the broadside can fire.
+    """
+    others = [other for other in game.ships.values() if other.id != ship.id and not other.escaped]
     entries = []
     for broadside in Broadside:
-        legal = (
-            {
-                target.id
-                for target in get_legal_targets(ship, ships, broadside, MAX_ARC_RANGE, **bounds)
-            }
-            if can_fire_broadside(ship, broadside)
-            else set()
-        )
-        others = [other for other in ships.values() if not other.escaped]
-        for info in get_ships_in_arc(ship, others, broadside, MAX_ARC_RANGE, **bounds):
-            if info.ship.side == ship.side or not info.ship.in_battle:
-                continue
-            entries.append(
-                ArcEntry(
-                    broadside=broadside,
-                    ship_id=info.ship.id,
-                    range=info.distance,
-                    legal_target=info.ship.id in legal,
-                )
+        in_arc = [
+            info
+            for info in get_ships_in_arc(
+                ship,
+                others,
+                broadside,
+                MAX_ARC_RANGE,
+                map_width=game.map_width,
+                map_height=game.map_height,
             )
+            if info.ship.side != ship.side and info.ship.in_battle
+        ]
+        closest = min((info.distance for info in in_arc), default=None)
+        can_fire = can_fire_broadside(ship, broadside)
+        entries.extend(
+            ArcEntry(
+                broadside=broadside,
+                ship_id=info.ship.id,
+                range=info.distance,
+                legal_target=can_fire and info.distance == closest,
+            )
+            for info in in_arc
+        )
     return entries
 
 
+def _end_states(game: Game, ship: Ship) -> dict[tuple, tuple[Ship, bool, list[str]]]:
+    """Each end state of the ship's legal orders: the ship there, whether its bow moved,
+    and the orders that reach it."""
+    allowance = attitude_allowance(
+        wind_attitude(ship.facing, game.wind_direction), ship.battle_sail_speed
+    )
+    ends: dict[tuple, tuple[Ship, bool, list[str]]] = {}
+    for notation in _candidates(allowance):
+        if order_refusal(game, ship, notation) is not None:
+            continue
+        moved, result = execute_simultaneous_movement(
+            {ship.id: ship},
+            {ship.id: parse_movement(notation)},
+            game.map_width,
+            game.map_height,
+            wind_direction=game.wind_direction,
+        )
+        after = moved[ship.id]
+        key = (after.bow_hex, after.stern_hex, after.facing, after.escaped)
+        ends.setdefault(key, (after, result.ships_moved[ship.id], []))[2].append(notation)
+    return ends
+
+
+def end_state_count(game: Game, ship_id: str) -> int:
+    """The number of distinct end states of the ship's legal orders (see legal_moves)."""
+    return len(_end_states(game, game.get_ship(ship_id)))
+
+
 def legal_moves(game: Game, ship_id: str) -> list[MoveOption]:
-    """Every end state a legal order reaches for the ship, shortest order first.
+    """Every end state a legal order reaches for the ship.
+
+    The bow that sails farthest comes first, then the shorter order.
 
     Raises:
         KeyError: If the game has no such ship
     """
     ship = game.get_ship(ship_id)
-    allowance = attitude_allowance(
-        wind_attitude(ship.facing, game.wind_direction), ship.battle_sail_speed
+    options = [
+        MoveOption(
+            notation=min(notations, key=_shortest_key),
+            bow=after.bow_hex,
+            stern=after.stern_hex,
+            facing=after.facing,
+            escaped=after.escaped,
+            attitude=wind_attitude(after.facing, game.wind_direction),
+            other_orders=len(notations) - 1,
+            arcs=[] if after.escaped else _arcs(game, after),
+            drift_warning=ship.turns_without_bow_advance >= 1 and not bow_advanced,
+        )
+        for after, bow_advanced, notations in _end_states(game, ship).values()
+    ]
+    return sorted(
+        options,
+        key=lambda option: (
+            -hex_distance(ship.bow_hex, option.bow),
+            _shortest_key(option.notation),
+        ),
     )
-    groups: dict[tuple, list[str]] = {}
-    ends: dict[tuple, tuple[Ship, bool]] = {}
-    for notation in _candidates(ship, allowance):
-        if order_refusal(game, ship, notation) is not None:
-            continue
-        moved, result = execute_simultaneous_movement(
-            {ship_id: ship},
-            {ship_id: parse_movement(notation)},
-            game.map_width,
-            game.map_height,
-            wind_direction=game.wind_direction,
-        )
-        after = moved[ship_id]
-        key = (after.bow_hex, after.stern_hex, after.facing, after.escaped)
-        groups.setdefault(key, []).append(notation)
-        ends.setdefault(key, (after, result.ships_moved[ship_id]))
-
-    options = []
-    for key, notations in groups.items():
-        after, bow_advanced = ends[key]
-        options.append(
-            MoveOption(
-                notation=min(notations, key=_shortest_key),
-                bow=after.bow_hex,
-                stern=after.stern_hex,
-                facing=after.facing,
-                escaped=after.escaped,
-                attitude=wind_attitude(after.facing, game.wind_direction),
-                other_orders=len(notations) - 1,
-                arcs=[] if after.escaped else _arcs(game, after),
-                drift_warning=ship.turns_without_bow_advance >= 1 and not bow_advanced,
-            )
-        )
-    return sorted(options, key=lambda option: _shortest_key(option.notation))
