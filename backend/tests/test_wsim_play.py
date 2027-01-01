@@ -216,16 +216,24 @@ def test_unfoul_attempts_to_unfoul(capsys, games_dir):
     assert game.ships[P1_SHIP].rigging == 9
     assert len(game.unfouling_attempts) == 1
     assert game.unfouling_attempts[0].cut_rigging
+    assert "HMS Swift tries to unfoul from Vengeur" in out
+    assert "Phase: unfouling" in out
+    assert "Waiting for: British (P1) to unfoul or finish, French (P2) to unfoul or finish" in out
+    assert "A/a p1_frigate_1 HMS Swift" in out
 
 
 def test_unfoul_done_marks_a_side_done_unfouling(capsys, games_dir):
     game_id = new_game(capsys, games_dir)
     foul(games_dir, game_id)
-    code, _, err = run(capsys, games_dir, "unfoul-done", game_id, "P1")
+    code, out, err = run(capsys, games_dir, "unfoul-done", game_id, "P1")
     assert code == 0, err
     game = stored(games_dir, game_id)
     assert game.unfouling_done == {"P1": True, "P2": False}
     assert game.phase == GamePhase.UNFOULING
+    assert "Phase: unfouling" in out
+    assert "Waiting for: French (P2) to unfoul or finish" in out
+    assert "British (P1) to unfoul" not in out
+    assert "A/a p1_frigate_1 HMS Swift" in out
 
 
 def test_log_prints_events_of_a_turn(capsys, games_dir):

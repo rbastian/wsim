@@ -63,7 +63,7 @@ jobs:
         run: ~/.local/bin/uv sync --extra dev
 
       - name: Run pytest with coverage
-        run: ~/.local/bin/uv run pytest --cov=wsim_core --cov=wsim_api --cov-report=term --cov-report=xml
+        run: ~/.local/bin/uv run pytest --cov=wsim_core --cov=wsim_api --cov=wsim_play --cov-report=term --cov-report=xml
 
       - name: Upload coverage to Codecov (optional)
         if: github.event_name == 'pull_request'
