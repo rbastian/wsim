@@ -1,0 +1,280 @@
+"""Tests for the legal move list (wsim_core/engine/legal_moves.py)."""
+
+from itertools import product
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from wsim_api.main import app
+from wsim_api.store import get_game_store
+from wsim_core.engine.combat import can_fire_broadside, get_legal_targets
+from wsim_core.engine.legal_moves import legal_moves, order_refusal
+from wsim_core.engine.movement_executor import (
+    _steps_to_notation,
+    calculate_stern_from_bow,
+    execute_simultaneous_movement,
+)
+from wsim_core.engine.movement_parser import MovementActionType, parse_movement
+from wsim_core.engine.wind import attitude_allowance, wind_attitude
+from wsim_core.models.common import Broadside, Facing, LoadState, WindDirection
+from wsim_core.models.game import Game
+from wsim_core.models.hex import HexCoord
+
+client = TestClient(app)
+
+SCENARIOS = [path.stem for path in (Path(__file__).parent.parent / "scenarios").glob("*.json")]
+STEPS = (
+    MovementActionType.MOVE_FORWARD,
+    MovementActionType.TURN_LEFT,
+    MovementActionType.TURN_RIGHT,
+)
+
+
+@pytest.fixture(autouse=True)
+def reset_game_store() -> None:
+    store = get_game_store()
+    for game in list(store.list_games()):
+        store.delete_game(game.id)
+
+
+def new_game(scenario_id: str = "mvp_frigate_duel_v1") -> Game:
+    """Create a game through the API and return the stored game (changes to it are stored)."""
+    response = client.post("/games", json={"scenario_id": scenario_id})
+    assert response.status_code == 201
+    game = get_game_store().get_game(response.json()["game_id"])
+    assert game is not None
+    return game
+
+
+def place(game: Game, ship_id: str, col: int, row: int, facing: Facing) -> None:
+    ship = game.ships[ship_id]
+    ship.bow_hex = HexCoord(col=col, row=row)
+    ship.facing = facing
+    ship.stern_hex = calculate_stern_from_bow(ship.bow_hex, facing)
+
+
+def api_accepts(game: Game, ship_id: str, notation: str) -> bool:
+    """Whether POST orders accepts the notation for the ship (every other ship orders '0')."""
+    side = game.ships[ship_id].side.value
+    orders = [
+        {"ship_id": ship.id, "movement_string": notation if ship.id == ship_id else "0"}
+        for ship in game.get_ships_by_side(side)
+        if ship.in_battle
+    ]
+    response = client.post(
+        f"/games/{game.id}/turns/{game.turn_number}/orders",
+        json={"side": side, "orders": orders},
+    )
+    assert response.status_code in (200, 400), response.text
+    return response.status_code == 200
+
+
+def end_state(game: Game, ship_id: str, notation: str) -> tuple:
+    """The ship's end state after the executor runs the order with the ship alone."""
+    ship = game.ships[ship_id]
+    moved, _ = execute_simultaneous_movement(
+        {ship_id: ship},
+        {ship_id: parse_movement(notation)},
+        game.map_width,
+        game.map_height,
+        wind_direction=game.wind_direction,
+    )
+    after = moved[ship_id]
+    return after.bow_hex, after.stern_hex, after.facing, after.escaped
+
+
+def option_state(option) -> tuple:
+    return option.bow, option.stern, option.facing, option.escaped
+
+
+def candidate_orders(max_steps: int) -> list[str]:
+    """Every canonical step sequence of up to max_steps steps, plus '0', 'L' and 'R'."""
+    notations = {"0", "L", "R"}
+    for length in range(1, max_steps + 1):
+        notations.update(_steps_to_notation(list(seq)) for seq in product(STEPS, repeat=length))
+    return sorted(notations)
+
+
+def allowance(game: Game, ship_id: str) -> int:
+    ship = game.ships[ship_id]
+    return attitude_allowance(
+        wind_attitude(ship.facing, game.wind_direction), ship.battle_sail_speed
+    )
+
+
+def check_complete_and_accepted(game: Game, ship_id: str) -> None:
+    """AC1: every listed notation is accepted, and every accepted order's end state is listed."""
+    options = legal_moves(game, ship_id)
+    assert options
+    for option in options:
+        assert api_accepts(game, ship_id, option.notation), option.notation
+    listed = {option_state(option) for option in options}
+    for notation in candidate_orders(allowance(game, ship_id) + 2):
+        if api_accepts(game, ship_id, notation):
+            assert end_state(game, ship_id, notation) in listed, notation
+
+
+# Acceptance 1
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIOS)
+def test_scenario_starts(scenario_id):
+    game = new_game(scenario_id)
+    for ship_id in game.ships:
+        check_complete_and_accepted(game, ship_id)
+
+
+@pytest.mark.parametrize(
+    ("facing", "attitude"),
+    [(Facing.SE, "A"), (Facing.S, "B"), (Facing.NE, "C"), (Facing.N, "D")],
+)
+def test_built_positions_for_attitudes(facing, attitude):
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 10, 10, facing)
+    assert wind_attitude(facing, game.wind_direction) == attitude
+    check_complete_and_accepted(game, "p1_frigate_1")
+
+
+def test_fouled_ship_lists_only_no_movement():
+    game = new_game()
+    game.ships["p1_frigate_1"].fouled_with = {"p2_frigate_1": 1}
+    game.ships["p2_frigate_1"].fouled_with = {"p1_frigate_1": 1}
+    options = legal_moves(game, "p1_frigate_1")
+    assert [option.notation for option in options] == ["0"]
+    check_complete_and_accepted(game, "p1_frigate_1")
+
+
+@pytest.mark.parametrize("status", ["struck", "escaped"])
+def test_struck_or_escaped_ship_lists_only_no_movement(status):
+    game = new_game()
+    setattr(game.ships["p1_frigate_1"], status, True)
+    options = legal_moves(game, "p1_frigate_1")
+    assert [option.notation for option in options] == ["0"]
+
+
+def test_ship_at_the_map_edge():
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 0, 10, Facing.SW)
+    check_complete_and_accepted(game, "p1_frigate_1")
+    options = legal_moves(game, "p1_frigate_1")
+    assert any(option.escaped for option in options)
+    assert all(option.arcs == [] for option in options if option.escaped)
+
+
+# Acceptance 2
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIOS)
+def test_end_states_match_the_executor(scenario_id):
+    game = new_game(scenario_id)
+    for ship_id in game.ships:
+        for option in legal_moves(game, ship_id):
+            assert option_state(option) == end_state(game, ship_id, option.notation)
+            assert option.drift_warning is False
+            assert option.attitude == wind_attitude(option.facing, game.wind_direction)
+
+
+def test_end_states_are_distinct_and_counted():
+    game = new_game()
+    ship_id = "p1_frigate_1"
+    options = legal_moves(game, ship_id)
+    states = [option_state(option) for option in options]
+    assert len(states) == len(set(states))
+    accepted = [
+        n
+        for n in candidate_orders(allowance(game, ship_id))
+        if order_refusal(game, game.ships[ship_id], n) is None
+    ]
+    assert sum(option.other_orders + 1 for option in options) == len(accepted)
+
+
+def test_shortest_notation_is_listed():
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 10, 10, Facing.S)
+    for option in legal_moves(game, "p1_frigate_1"):
+        same = [
+            n
+            for n in candidate_orders(allowance(game, "p1_frigate_1"))
+            if order_refusal(game, game.ships["p1_frigate_1"], n) is None
+            and end_state(game, "p1_frigate_1", n) == option_state(option)
+        ]
+        best = min(same, key=lambda n: (len(n), sum(c in "LR" for c in n), n))
+        assert option.notation == best
+
+
+def test_drift_warning_when_the_bow_does_not_move():
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 10, 10, Facing.S)
+    game.ships["p1_frigate_1"].turns_without_bow_advance = 1
+    for option in legal_moves(game, "p1_frigate_1"):
+        bow_moved = option.bow != game.ships["p1_frigate_1"].bow_hex
+        assert option.drift_warning is (not bow_moved), option.notation
+
+
+def test_no_drift_warning_without_a_turn_in_place():
+    game = new_game()
+    game.ships["p1_frigate_1"].turns_without_bow_advance = 0
+    assert not any(option.drift_warning for option in legal_moves(game, "p1_frigate_1"))
+
+
+# Acceptance 3
+
+
+def arc_route(game: Game, ship_id: str, broadside: str) -> dict:
+    response = client.get(f"/games/{game.id}/ships/{ship_id}/broadside/{broadside}/arc")
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.parametrize("scenario_id", SCENARIOS)
+def test_arcs_match_the_arc_route_and_legal_targets(scenario_id):
+    game = new_game(scenario_id)
+    for ship_id in list(game.ships):
+        original = game.ships[ship_id].model_copy(deep=True)
+        for option in legal_moves(game, ship_id):
+            if option.escaped:
+                continue
+            ship = game.ships[ship_id]
+            ship.bow_hex, ship.stern_hex, ship.facing = option.bow, option.stern, option.facing
+            for broadside in Broadside:
+                route = arc_route(game, ship_id, broadside.value)
+                expected = {
+                    other
+                    for other in route["ships_in_arc"]
+                    if game.ships[other].side != ship.side and game.ships[other].in_battle
+                }
+                entries = [entry for entry in option.arcs if entry.broadside == broadside]
+                assert {entry.ship_id for entry in entries} == expected
+                legal = (
+                    {
+                        target.id
+                        for target in get_legal_targets(
+                            ship,
+                            game.ships,
+                            broadside,
+                            map_width=game.map_width,
+                            map_height=game.map_height,
+                        )
+                    }
+                    if can_fire_broadside(ship, broadside)
+                    else set()
+                )
+                assert {entry.ship_id for entry in entries if entry.legal_target} == legal
+            game.ships[ship_id] = original.model_copy(deep=True)
+
+
+def test_arc_ranges_and_unloaded_broadside():
+    game = new_game()
+    game.wind_direction = WindDirection.N
+    place(game, "p1_frigate_1", 10, 10, Facing.N)
+    place(game, "p2_frigate_1", 12, 10, Facing.N)
+    game.ships["p1_frigate_1"].load_R = LoadState.EMPTY
+    hold = next(option for option in legal_moves(game, "p1_frigate_1") if option.notation == "0")
+    assert [(e.broadside, e.ship_id, e.range, e.legal_target) for e in hold.arcs] == [
+        (Broadside.R, "p2_frigate_1", 2, False)
+    ]
