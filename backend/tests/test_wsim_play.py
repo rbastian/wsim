@@ -425,6 +425,22 @@ def test_unexpected_error_exits_3(capsys, games_dir, monkeypatch):
     assert "kaboom" in err
 
 
+@pytest.mark.parametrize("command", [["games"], ["state", "{game}"]])
+def test_unreadable_save_file_exits_3(capsys, games_dir, command):
+    game_id = new_game(capsys, games_dir)
+    (games_dir / "broken.json").write_text("{not json")
+    argv = [arg.replace("{game}", game_id) for arg in command]
+    code, out, err = run(capsys, games_dir, *argv)
+    assert code == 3
+    assert out == ""
+    assert "broken" in err
+    code, data = run_json(capsys, games_dir, *argv)
+    assert code == 3
+    assert data["error"]["exit_code"] == 3
+    assert data["error"]["status"] is None
+    assert "broken" in data["error"]["detail"]
+
+
 def test_games_dir_precedence(capsys, tmp_path, monkeypatch):
     env_dir = tmp_path / "env"
     flag_dir = tmp_path / "flag"
@@ -500,17 +516,22 @@ def test_json_error_has_the_design_keys(capsys, games_dir, args, exit_code, stat
 # Acceptance 6: the ASCII map
 
 
-def test_map_puts_letters_at_bow_and_stern(capsys, games_dir):
-    game_id = new_game(capsys, games_dir)
-    game = stored(games_dir, game_id)
-    _, out, _ = run(capsys, games_dir, "state", game_id)
-    lines = out.splitlines()
+def map_rows(out: str, game: Game) -> dict[int, str]:
+    """The map rows of the text view, by row number."""
     rows = {}
-    for line in lines:
+    for line in out.splitlines():
         match = re.match(r"^\s*(\d+) (.*)$", line)
         if match and len(match.group(2)) >= game.map_width * 2 - 1:
             rows[int(match.group(1))] = match.group(2)
     assert sorted(rows) == list(range(game.map_height))
+    return rows
+
+
+def test_map_puts_letters_at_bow_and_stern(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    game = stored(games_dir, game_id)
+    _, out, _ = run(capsys, games_dir, "state", game_id)
+    rows = map_rows(out, game)
 
     for index, ship in enumerate(game.ships.values()):
         letter = chr(ord("A") + index)
@@ -520,6 +541,25 @@ def test_map_puts_letters_at_bow_and_stern(capsys, games_dir):
     assert "B/b p2_frigate_1 Vengeur" in out
     open_sea = sum(row.count(".") for row in rows.values())
     assert open_sea == game.map_width * game.map_height - 2 * len(game.ships)
+
+
+def test_map_leaves_out_escaped_ships(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    game = place_in_range(games_dir, game_id, GamePhase.PLANNING)
+    # Movement leaves an escaped ship's old coordinates in place; put them under P1's ship,
+    # which is drawn first.
+    escaped = game.ships[P2_SHIP]
+    escaped.escaped = True
+    escaped.bow_hex, escaped.stern_hex = HexCoord(col=10, row=10), HexCoord(col=10, row=11)
+    save(games_dir, game)
+    _, out, _ = run(capsys, games_dir, "state", game_id)
+    rows = map_rows(out, game)
+    assert rows[10][20] == "A"
+    assert rows[11][20] == "a"
+    assert not any("B" in row or "b" in row for row in rows.values())
+    assert "A/a p1_frigate_1 HMS Swift\n" in out
+    assert "B/b p2_frigate_1 Vengeur (escaped, off the map)" in out
+    assert "escaped" in out.split("Bow uppercase")[0]
 
 
 # Acceptance 7: the store is restored
