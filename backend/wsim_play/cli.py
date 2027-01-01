@@ -22,7 +22,7 @@ from wsim_api.persistent_store import PersistentGameStore
 from wsim_core.engine.combat import can_fire_broadside, get_legal_targets
 from wsim_core.engine.nations import side_label
 from wsim_core.engine.wind import attitude_allowance, wind_attitude
-from wsim_core.models.common import Broadside, GamePhase, LoadState
+from wsim_core.models.common import Broadside, GamePhase, LoadState, Side
 from wsim_core.models.game import Game
 from wsim_core.models.ship import Ship
 
@@ -103,9 +103,14 @@ class Api:
         data = self.call("GET", f"/games/{game_id}")
         return data, Game.model_validate(data)
 
-    def post_turn(self, game: Game, route: str, body: dict[str, Any] | None = None) -> Any:
-        """POST to a route of the game's current turn."""
-        return self.call("POST", f"/games/{game.id}/turns/{game.turn_number}/{route}", json=body)
+    def post_turn(
+        self, game: Game, route: str, body: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any], Game]:
+        """POST to a route of the game's current turn; return the state it responds with."""
+        response = self.call(
+            "POST", f"/games/{game.id}/turns/{game.turn_number}/{route}", json=body
+        )
+        return response["state"], Game.model_validate(response["state"])
 
 
 def _response_detail(response: Any) -> str:
@@ -127,8 +132,9 @@ def _response_detail(response: Any) -> str:
 
 def side_name(game: Game, side: str) -> str:
     """'British (P1)' for a side with a nation, 'P1' without one."""
-    label = side_label(side, game.nationalities)
-    return label if label == side else f"{label} ({side})"
+    if Side(side) not in game.nationalities:
+        return side
+    return f"{side_label(side, game.nationalities)} ({side})"
 
 
 def _letter(index: int) -> str:
@@ -172,15 +178,15 @@ def next_auto_step(game: Game) -> tuple[str, str, dict[str, Any] | None] | None:
     return None
 
 
-def run_auto_steps(api: Api, game_id: str) -> tuple[list[dict[str, Any]], dict[str, Any], Game]:
+def run_auto_steps(
+    api: Api, data: dict[str, Any], game: Game
+) -> tuple[list[dict[str, Any]], dict[str, Any], Game]:
     """Run the steps with no decision; return them with their events, and the game."""
     steps = []
-    data, game = api.fetch(game_id)
     while (step := next_auto_step(game)) is not None:
         name, route, body = step
         before = len(game.event_log)
-        api.post_turn(game, route, body)
-        data, game = api.fetch(game_id)
+        data, game = api.post_turn(game, route, body)
         steps.append({"step": name, "events": data["event_log"][before:]})
     return steps, data, game
 
@@ -211,9 +217,7 @@ def render_view(api: Api, game: Game) -> list[str]:
 
 def _pending_line(game: Game) -> str:
     if game.game_ended:
-        if game.winner is None:
-            return "Game over: draw"
-        return f"Game over: {side_name(game, game.winner)} wins"
+        return f"Game over: {_result(game)}"
     waiting = []
     for side in SIDES:
         name = side_name(game, side)
@@ -290,33 +294,29 @@ def _map_lines(game: Game) -> list[str]:
 
 def _combat_lines(api: Api, game: Game) -> list[str]:
     lines = ["", "Broadsides that can fire:"]
-    for side in SIDES:
-        if game.combat_done[side]:
-            continue
+    for side in (side for side in SIDES if not game.combat_done[side]):
         for ship, broadside, targets in firing_options(game, side):
-            for target in targets:
-                prefix = f"  {ship.id} {broadside.value} -> {target.id}"
-                try:
-                    table = api.call(
-                        "GET",
-                        f"/games/{game.id}/turns/{game.turn_number}/combat/preview",
-                        params={
-                            "ship_id": ship.id,
-                            "broadside": broadside.value,
-                            "target_ship_id": target.id,
-                        },
-                    )
-                except CliError as e:
-                    if e.exit_code != EXIT_REFUSED:
-                        raise
-                    lines.append(f"{prefix}: {e.detail}")
-                    continue
-                hit_table = "miss" if table["final_table"] is None else table["final_table"]
-                lines.append(
-                    f"{prefix}: range {table['range']}, guns {table['guns_firing']}, "
-                    f"rake {'yes' if table['rake'] else 'no'}, hit table {hit_table}"
-                )
+            lines.extend(_preview_line(api, game, ship, broadside, target) for target in targets)
     return lines
+
+
+def _preview_line(api: Api, game: Game, ship: Ship, broadside: Broadside, target: Ship) -> str:
+    """The preview route's range, guns, rake and Hit Table, or its refusal."""
+    prefix = f"  {ship.id} {broadside.value} -> {target.id}"
+    params = {"ship_id": ship.id, "broadside": broadside.value, "target_ship_id": target.id}
+    try:
+        table = api.call(
+            "GET", f"/games/{game.id}/turns/{game.turn_number}/combat/preview", params=params
+        )
+    except CliError as e:
+        if e.exit_code != EXIT_REFUSED:
+            raise
+        return f"{prefix}: {e.detail}"
+    hit_table = "miss" if table["final_table"] is None else table["final_table"]
+    return (
+        f"{prefix}: range {table['range']}, guns {table['guns_firing']}, "
+        f"rake {'yes' if table['rake'] else 'no'}, hit table {hit_table}"
+    )
 
 
 def _event_lines(events: list[dict[str, Any]]) -> list[str]:
@@ -330,18 +330,17 @@ def _game_output(
     api: Api,
     command: str,
     game_id: str,
-    action: Callable[[Game], None] | None = None,
+    action: tuple[str, dict[str, Any]] | None = None,
     lines: list[str] | None = None,
 ) -> Output:
-    """Run an action on a game, then the auto steps; report the events and the view."""
+    """POST an action (route, body) to a game, then run the auto steps; report the events."""
     api.require_game(game_id)
-    _, game = api.fetch(game_id)
+    data, game = api.fetch(game_id)
     before = len(game.event_log)
     if action is not None:
-        action(game)
-    auto_before = len(api.fetch(game_id)[1].event_log)
-    steps, data, game = run_auto_steps(api, game_id)
-    events = data["event_log"][before:auto_before]
+        data, game = api.post_turn(game, *action)
+    events = data["event_log"][before:]
+    steps, data, game = run_auto_steps(api, data, game)
     out = Output(command, game_id, data, events, steps, lines=list(lines or []))
     out.lines.extend(_event_lines(events))
     for step in steps:
@@ -353,18 +352,18 @@ def _game_output(
     return out
 
 
-def _scenarios(api: Api) -> list[dict[str, Any]]:
-    return api.call("GET", "/games/scenarios")
+def _scenario_names(api: Api) -> dict[str, str]:
+    return {item["id"]: item["name"] for item in api.call("GET", "/games/scenarios")}
 
 
 def cmd_scenarios(api: Api, args: argparse.Namespace) -> Output:
-    items = _scenarios(api)
+    items = api.call("GET", "/games/scenarios")
     lines = [f"{item['id']}  {item['name']}" for item in items]
     return Output("scenarios", items=items, lines=lines)
 
 
 def cmd_new(api: Api, args: argparse.Namespace) -> Output:
-    names = {item["id"]: item["name"] for item in _scenarios(api)}
+    names = _scenario_names(api)
     if args.scenario_id not in names:
         raise CliError(
             EXIT_USAGE,
@@ -385,7 +384,7 @@ def _result(game: Game) -> str:
 
 
 def cmd_games(api: Api, args: argparse.Namespace) -> Output:
-    names = {item["id"]: item["name"] for item in _scenarios(api)}
+    names = _scenario_names(api)
     items = [
         {
             "game_id": game.id,
@@ -424,59 +423,31 @@ def parse_orders(tokens: list[str]) -> list[dict[str, str]]:
     return orders
 
 
-def cmd_orders(api: Api, args: argparse.Namespace) -> Output:
-    orders = parse_orders(args.orders)
-
-    def action(game: Game) -> None:
-        api.post_turn(game, "orders", {"side": args.side, "orders": orders})
-
-    return _game_output(api, "orders", args.game, action)
-
-
-def cmd_ready(api: Api, args: argparse.Namespace) -> Output:
-    def action(game: Game) -> None:
-        api.post_turn(game, "ready", {"side": args.side})
-
-    return _game_output(api, "ready", args.game, action)
-
-
-def cmd_fire(api: Api, args: argparse.Namespace) -> Output:
-    def action(game: Game) -> None:
-        body = {
-            "ship_id": args.ship,
-            "broadside": args.broadside,
-            "target_ship_id": args.target,
-            "aim": args.aim,
-        }
-        api.post_turn(game, "combat/fire", body)
-
-    return _game_output(api, "fire", args.game, action)
+# The commands that POST one action: (route, body from the arguments)
+ACTIONS: dict[str, tuple[str, Callable[[argparse.Namespace], dict[str, Any]]]] = {
+    "orders": ("orders", lambda a: {"side": a.side, "orders": parse_orders(a.orders)}),
+    "ready": ("ready", lambda a: {"side": a.side}),
+    "fire": (
+        "combat/fire",
+        lambda a: {
+            "ship_id": a.ship,
+            "broadside": a.broadside,
+            "target_ship_id": a.target,
+            "aim": a.aim,
+        },
+    ),
+    "done": ("combat/done", lambda a: {"side": a.side}),
+    "unfoul": (
+        "unfouling/attempt",
+        lambda a: {"ship_id": a.ship, "partner_ship_id": a.partner, "cut_rigging": a.cut_rigging},
+    ),
+    "unfoul-done": ("unfouling/done", lambda a: {"side": a.side}),
+}
 
 
-def cmd_done(api: Api, args: argparse.Namespace) -> Output:
-    def action(game: Game) -> None:
-        api.post_turn(game, "combat/done", {"side": args.side})
-
-    return _game_output(api, "done", args.game, action)
-
-
-def cmd_unfoul(api: Api, args: argparse.Namespace) -> Output:
-    def action(game: Game) -> None:
-        body = {
-            "ship_id": args.ship,
-            "partner_ship_id": args.partner,
-            "cut_rigging": args.cut_rigging,
-        }
-        api.post_turn(game, "unfouling/attempt", body)
-
-    return _game_output(api, "unfoul", args.game, action)
-
-
-def cmd_unfoul_done(api: Api, args: argparse.Namespace) -> Output:
-    def action(game: Game) -> None:
-        api.post_turn(game, "unfouling/done", {"side": args.side})
-
-    return _game_output(api, "unfoul-done", args.game, action)
+def cmd_action(api: Api, args: argparse.Namespace) -> Output:
+    route, body = ACTIONS[args.command]
+    return _game_output(api, args.command, args.game, (route, body(args)))
 
 
 def cmd_log(api: Api, args: argparse.Namespace) -> Output:
@@ -498,13 +469,8 @@ COMMANDS: dict[str, Callable[[Api, argparse.Namespace], Output]] = {
     "new": cmd_new,
     "games": cmd_games,
     "state": cmd_state,
-    "orders": cmd_orders,
-    "ready": cmd_ready,
-    "fire": cmd_fire,
-    "done": cmd_done,
-    "unfoul": cmd_unfoul,
-    "unfoul-done": cmd_unfoul_done,
     "log": cmd_log,
+    **dict.fromkeys(ACTIONS, cmd_action),
 }
 
 
@@ -524,47 +490,44 @@ def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="wsim-play",
         description="Play a Wooden Ships & Iron Men game from the command line.",
+        allow_abbrev=False,
     )
     add_common(parser, None, False)
     sub = parser.add_subparsers(dest="command", required=True, metavar="command")
 
-    def add(name: str, help_text: str) -> argparse.ArgumentParser:
-        command = sub.add_parser(name, help=help_text, description=help_text)
+    def add(
+        name: str, help_text: str, game: bool = True, side: bool = False
+    ) -> argparse.ArgumentParser:
+        command = sub.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
         # Given after the command, the option overrides the one before; absent, it keeps it
         add_common(command, argparse.SUPPRESS, argparse.SUPPRESS)
+        if game:
+            command.add_argument("game", help="game id")
+        if side:
+            command.add_argument("side", choices=SIDES)
         return command
 
-    def add_game_and_side(name: str, help_text: str) -> None:
-        command = add(name, help_text)
-        command.add_argument("game", help="game id")
-        command.add_argument("side", choices=SIDES)
-
-    add("scenarios", "list scenario ids and names")
-    new = add("new", "create a game from a scenario")
+    add("scenarios", "list scenario ids and names", game=False)
+    new = add("new", "create a game from a scenario", game=False)
     new.add_argument("scenario_id")
     new.add_argument("--seed", type=int, help="dice seed: the same play rolls the same dice")
-    add("games", "list the games in the games directory")
-    add("state", "show a game").add_argument("game", help="game id")
-    orders = add("orders", "submit a side's orders, one for each ship still in the battle")
-    orders.add_argument("game", help="game id")
-    orders.add_argument("side", choices=SIDES)
+    add("games", "list the games in the games directory", game=False)
+    add("state", "show a game")
+    orders = add("orders", "submit a side's orders, one for each ship in the battle", side=True)
     orders.add_argument("orders", nargs="+", metavar="ship=notation", help="e.g. p1_frigate_1=L1")
-    add_game_and_side("ready", "mark a side ready")
+    add("ready", "mark a side ready", side=True)
     fire = add("fire", "fire a broadside")
-    fire.add_argument("game", help="game id")
     fire.add_argument("ship", help="id of the ship that fires")
     fire.add_argument("broadside", choices=("L", "R"))
     fire.add_argument("target", help="id of the target ship")
     fire.add_argument("aim", choices=("hull", "rigging"))
-    add_game_and_side("done", "mark a side done firing")
+    add("done", "mark a side done firing", side=True)
     unfoul = add("unfoul", "attempt to unfoul a ship from its partner")
-    unfoul.add_argument("game", help="game id")
     unfoul.add_argument("ship", help="id of the ship that attempts")
     unfoul.add_argument("partner", help="id of the ship it is fouled with")
     unfoul.add_argument("--cut-rigging", action="store_true", help="cut a rigging box for +1")
-    add_game_and_side("unfoul-done", "mark a side done unfouling")
+    add("unfoul-done", "mark a side done unfouling", side=True)
     log = add("log", "print the event log")
-    log.add_argument("game", help="game id")
     log.add_argument("--turn", type=int, help="only this turn's events")
     return parser
 
@@ -613,9 +576,10 @@ def _report_error(error: CliError, as_json: bool) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Run one wsim-play command; return its exit code."""
     argv = sys.argv[1:] if argv is None else list(argv)
-    as_json = "--json" in argv
+    as_json = "--json" in argv  # for a usage error, raised before parsing ends
     try:
         args = build_parser().parse_args(argv)
+        as_json = args.json
         out = _run(args)
     except SystemExit as e:  # -h
         return e.code if isinstance(e.code, int) else 0

@@ -358,7 +358,7 @@ def test_auto_loop_stops_when_the_game_ends(capsys, games_dir):
     ],
 )
 def test_usage_errors_exit_1(capsys, games_dir, args):
-    game_id = new_game(capsys, games_dir)
+    game_id = new_game(capsys, games_dir) if "{game}" in args else ""
     argv = [arg.replace("{game}", game_id) for arg in args]
     code, out, err = run(capsys, games_dir, *argv)
     assert code == 1
