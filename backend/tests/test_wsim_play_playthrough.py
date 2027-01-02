@@ -35,8 +35,10 @@ class Player:
 
 
 def best_order(player: Player, game_id: str, ship_id: str) -> str:
-    """The end state with most legal targets, then most arc entries, then first listed."""
+    """The end state with most legal targets, then most arc entries, then first listed,
+    skipping orders that collide with a ship holding still unless no other order exists."""
     moves = player.json("moves", game_id, ship_id)["moves"]
+    moves = [move for move in moves if move["collides_with"] is None] or moves
     best = max(
         moves,
         key=lambda move: (

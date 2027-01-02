@@ -291,7 +291,8 @@ def test_arcs_match_the_arc_route_and_legal_targets(scenario_id):
     for ship_id in list(game.ships):
         original = game.ships[ship_id].model_copy(deep=True)
         for option in legal_moves(game, ship_id):
-            if option.escaped:
+            if option.escaped or option.collides_with:
+                assert option.arcs == []
                 continue
             ship = game.ships[ship_id]
             ship.bow_hex, ship.stern_hex, ship.facing = option.bow, option.stern, option.facing
@@ -334,12 +335,100 @@ def test_arc_ranges_and_unloaded_broadside():
     ]
 
 
-def test_end_state_on_a_ship_that_holds_still_has_range_0():
+# Collisions with ships that hold still
+
+
+def first_collision(game: Game, ship_id: str, notation: str) -> str | None:
+    """The first ship the order runs into when every other ship holds still, or None."""
+    moved_ships = {
+        other_id: other for other_id, other in game.ships.items() if not other.escaped
+    }
+    _, result = execute_simultaneous_movement(
+        moved_ships,
+        {ship_id: parse_movement(notation)},
+        game.map_width,
+        game.map_height,
+        wind_direction=game.wind_direction,
+    )
+    if not result.collisions:
+        return None
+    first = min(record.step for record in result.collisions)
+    return min(
+        other
+        for record in result.collisions
+        if record.step == first
+        for other in record.ship_ids
+        if other != ship_id
+    )
+
+
+def crowded_game() -> Game:
+    """p1_frigate_1 with an enemy alongside and its own struck brig ahead."""
+    game = new_game("mvp_two_ship_line_battle_v1")
+    game.wind_direction = WindDirection.S
+    place(game, "p1_frigate_1", 10, 10, Facing.N)
+    place(game, "p2_frigate_1", 12, 9, Facing.N)
+    place(game, "p1_brig_1", 10, 7, Facing.NE)
+    game.ships["p1_brig_1"].struck = True
+    place(game, "p2_brig_1", 30, 15, Facing.N)
+    return game
+
+
+def test_collides_with_matches_the_executor_with_ships_holding_still():
+    """The listed order collides exactly as the executor says, and an end state is marked
+    only when every order that reaches it collides."""
+    game = crowded_game()
+    mover = "p1_frigate_1"
+    by_state: dict[tuple, list[str]] = {}
+    for notation in accepted_orders(game, mover):
+        by_state.setdefault(end_state(game, mover, notation), []).append(notation)
+    options = legal_moves(game, mover)
+    assert {option.collides_with for option in options} == {None, "p1_brig_1", "p2_frigate_1"}
+    for option in options:
+        assert first_collision(game, mover, option.notation) == option.collides_with
+        orders = by_state[option_state(option)]
+        clear = [n for n in orders if first_collision(game, mover, n) is None]
+        assert option.notation == min(clear or orders, key=notation_key), option.notation
+        assert option.other_orders == len(orders) - 1
+        if option.collides_with:
+            assert option.arcs == []
+
+
+def test_end_state_on_a_ship_that_holds_still_collides_and_has_no_arcs():
     game = new_game()
     place(game, "p1_frigate_1", 10, 10, Facing.N)
     place(game, "p2_frigate_1", 12, 10, Facing.N)
     option = next(o for o in legal_moves(game, "p1_frigate_1") if o.notation == "R1R1")
     assert option.bow == game.ships["p2_frigate_1"].bow_hex
-    assert [(e.broadside, e.ship_id, e.range) for e in option.arcs] == [
-        (Broadside.R, "p2_frigate_1", 0)
+    assert option.collides_with == "p2_frigate_1"
+    assert option.arcs == []
+    hold = next(o for o in legal_moves(game, "p1_frigate_1") if o.notation == "0")
+    assert hold.collides_with is None
+    assert all(entry.range >= 1 for o in legal_moves(game, "p1_frigate_1") for entry in o.arcs)
+
+
+def test_escaped_end_state_has_no_drift_warning():
+    game = new_game()
+    game.wind_direction = WindDirection.S
+    place(game, "p1_frigate_1", 1, 1, Facing.N)
+    game.ships["p1_frigate_1"].turns_without_bow_advance = 1
+    options = legal_moves(game, "p1_frigate_1")
+    escaped = [option for option in options if option.escaped]
+    assert escaped
+    assert not any(option.drift_warning for option in escaped)
+
+
+def test_a_clear_order_is_listed_before_a_shorter_one_that_collides():
+    game = crowded_game()
+    place(game, "p1_brig_1", 8, 9, Facing.NW)
+    game.ships["p1_frigate_1"].battle_sail_speed = 6
+    option = next(o for o in legal_moves(game, "p1_frigate_1") if o.notation == "R1L1")
+    assert option.collides_with is None
+    shorter = [
+        n
+        for n in accepted_orders(game, "p1_frigate_1")
+        if notation_key(n) < notation_key("R1L1")
+        and end_state(game, "p1_frigate_1", n) == option_state(option)
     ]
+    assert shorter
+    assert all(first_collision(game, "p1_frigate_1", n) == "p1_brig_1" for n in shorter)

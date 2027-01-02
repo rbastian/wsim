@@ -640,6 +640,7 @@ def test_moves_json_has_the_design_keys(capsys, games_dir):
         "escaped",
         "attitude",
         "other_orders",
+        "collides_with",
         "arcs",
         "drift_warning",
     }
@@ -669,3 +670,13 @@ def test_state_counts_only_sides_still_to_order(capsys, games_dir):
     assert "end states" not in out
     code, data = run_json(capsys, games_dir, "state", game_id)
     assert data["move_counts"] == {}
+
+
+def test_moves_marks_an_order_that_collides(capsys, games_dir):
+    game_id = new_game(capsys, games_dir)
+    place_in_range(games_dir, game_id, GamePhase.PLANNING)
+    code, out, err = run(capsys, games_dir, "moves", game_id, P1_SHIP)
+    assert code == 0, err
+    line = next(line for line in out.splitlines() if line.split()[0] == "R1R1")
+    assert f"collides with {P2_SHIP} if it holds still" in line
+    assert "R: " not in line

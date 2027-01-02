@@ -226,9 +226,11 @@ def _move_line(option: MoveOption) -> str:
     ]
     if option.escaped:
         parts.append("sails off the map")
+    if option.collides_with:
+        parts.append(f"collides with {option.collides_with} if it holds still")
     if option.other_orders:
         parts.append(f"{option.other_orders} other orders end here")
-    if not option.escaped:
+    if not option.escaped and not option.collides_with:
         for broadside in ("L", "R"):
             entries = [
                 f"{entry.ship_id} range {entry.range}"
