@@ -20,6 +20,7 @@ import wsim_api.store as store_module
 from wsim_api.main import app
 from wsim_api.persistent_store import PersistentGameStore
 from wsim_core.engine.combat import can_fire_broadside, get_legal_targets
+from wsim_core.engine.legal_moves import MoveOption, end_state_count, legal_moves
 from wsim_core.engine.nations import side_label
 from wsim_core.engine.wind import attitude_allowance, wind_attitude
 from wsim_core.models.common import Broadside, GamePhase, LoadState, Side
@@ -33,6 +34,8 @@ SIDES = ("P1", "P2")
 EXIT_USAGE = 1
 EXIT_REFUSED = 2
 EXIT_ERROR = 3
+
+MOVES_NOTE = "Collisions with moving ships are not predicted."
 
 
 class CliError(Exception):
@@ -63,8 +66,12 @@ class Output:
     auto_steps: list[dict[str, Any]] = field(default_factory=list)
     items: list[dict[str, Any]] | None = None
     lines: list[str] = field(default_factory=list)
+    move_counts: dict[str, int] = field(default_factory=dict)
+    payload: dict[str, Any] | None = None  # replaces the JSON below when set
 
     def to_json(self) -> dict[str, Any]:
+        if self.payload is not None:
+            return self.payload
         data: dict[str, Any] = {
             "command": self.command,
             "game_id": self.game_id,
@@ -192,10 +199,55 @@ def run_auto_steps(
     return steps, data, game
 
 
+# Movement
+
+
+def move_counts(game: Game) -> dict[str, int]:
+    """In planning, the number of distinct end states of each ship of a side still to order."""
+    if game.game_ended or game.phase != GamePhase.PLANNING:
+        return {}
+    counts = {}
+    for side in SIDES:
+        orders = game.p1_orders if side == "P1" else game.p2_orders
+        if orders is not None and orders.submitted:
+            continue
+        for ship in game.get_ships_by_side(side):
+            if ship.in_battle:
+                counts[ship.id] = end_state_count(game, ship.id)
+    return counts
+
+
+def _move_line(option: MoveOption) -> str:
+    """One end state: the order, where it leaves the ship and the enemies in its arcs."""
+    parts = [
+        f"{option.notation:<6} bow ({option.bow.col},{option.bow.row}) "
+        f"stern ({option.stern.col},{option.stern.row}) facing {option.facing.value}, "
+        f"attitude {option.attitude}"
+    ]
+    if option.escaped:
+        parts.append("sails off the map")
+    if option.collides_with:
+        parts.append(f"collides with {option.collides_with} if it holds still")
+    if option.other_orders:
+        parts.append(f"{option.other_orders} other orders end here")
+    if not option.escaped and not option.collides_with:
+        for broadside in ("L", "R"):
+            entries = [
+                f"{entry.ship_id} range {entry.range}"
+                + (" (legal target)" if entry.legal_target else "")
+                for entry in option.arcs
+                if entry.broadside.value == broadside
+            ]
+            parts.append(f"{broadside}: {', '.join(entries) or 'none'}")
+    if option.drift_warning:
+        parts.append("may drift downwind")
+    return "  " + "; ".join(parts)
+
+
 # The text view
 
 
-def render_view(api: Api, game: Game) -> list[str]:
+def render_view(api: Api, game: Game, counts: dict[str, int]) -> list[str]:
     """The text view of a game: header, ships, map and, in combat, the broadsides."""
     turn = f"Turn {game.turn_number}"
     if game.turn_limit is not None:
@@ -209,6 +261,12 @@ def render_view(api: Api, game: Game) -> list[str]:
     ]
     for index, ship in enumerate(game.ships.values()):
         lines.extend(_ship_lines(game, _letter(index), ship))
+    if counts:
+        lines.extend(["", "Orders to give (distinct end states):"])
+        lines.extend(
+            f"  {ship_id}: {count} end states (wsim-play moves {game.id} {ship_id})"
+            for ship_id, count in counts.items()
+        )
     lines.append("")
     lines.extend(_map_lines(game))
     if game.phase == GamePhase.COMBAT and not game.game_ended:
@@ -352,7 +410,8 @@ def _game_output(
         out.lines.extend(_event_lines(step["events"]))
     if out.lines:
         out.lines.append("")
-    out.lines.extend(render_view(api, game))
+    out.move_counts = move_counts(game)
+    out.lines.extend(render_view(api, game, out.move_counts))
     return out
 
 
@@ -409,7 +468,35 @@ def cmd_games(api: Api, args: argparse.Namespace) -> Output:
 
 
 def cmd_state(api: Api, args: argparse.Namespace) -> Output:
-    return _game_output(api, "state", args.game)
+    out = _game_output(api, "state", args.game)
+    out.payload = {**out.to_json(), "move_counts": out.move_counts}
+    return out
+
+
+def cmd_moves(api: Api, args: argparse.Namespace) -> Output:
+    api.require_game(args.game)
+    _, game = api.fetch(args.game)
+    if args.ship not in game.ships:
+        raise CliError(
+            EXIT_USAGE,
+            f"Ship '{args.ship}' not found in game {args.game}; ships: {', '.join(game.ships)}",
+        )
+    ship = game.ships[args.ship]
+    options = legal_moves(game, args.ship)
+    lines = [
+        f"Orders for {ship.id} {ship.name} from bow ({ship.bow_hex.col},{ship.bow_hex.row}) "
+        f"facing {ship.facing.value}, one line per end state, farthest first:",
+        *(_move_line(option) for option in options),
+        MOVES_NOTE,
+    ]
+    payload = {
+        "command": "moves",
+        "game_id": args.game,
+        "ship_id": args.ship,
+        "moves": [option.model_dump(mode="json") for option in options],
+        "note": MOVES_NOTE,
+    }
+    return Output("moves", game_id=args.game, lines=lines, payload=payload)
 
 
 def parse_orders(tokens: list[str]) -> list[dict[str, str]]:
@@ -473,6 +560,7 @@ COMMANDS: dict[str, Callable[[Api, argparse.Namespace], Output]] = {
     "new": cmd_new,
     "games": cmd_games,
     "state": cmd_state,
+    "moves": cmd_moves,
     "log": cmd_log,
     **dict.fromkeys(ACTIONS, cmd_action),
 }
@@ -517,6 +605,12 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--seed", type=int, help="dice seed: the same play rolls the same dice")
     add("games", "list the games in the games directory", game=False)
     add("state", "show a game")
+    moves = add(
+        "moves",
+        "list a ship's legal orders this turn, where each leaves the ship and the enemies "
+        "then in its broadside arcs (other ships hold still)",
+    )
+    moves.add_argument("ship", help="ship id")
     orders = add("orders", "submit a side's orders, one for each ship in the battle", side=True)
     orders.add_argument("orders", nargs="+", metavar="ship=notation", help="e.g. p1_frigate_1=L1")
     add("ready", "mark a side ready", side=True)

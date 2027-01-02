@@ -23,16 +23,13 @@ from wsim_core.engine.combat import (
 )
 from wsim_core.engine.drift import check_and_apply_drift
 from wsim_core.engine.fouling import apply_fouling, apply_unfouling, roll_fouling, roll_unfouling
+from wsim_core.engine.legal_moves import order_refusal
 from wsim_core.engine.movement_executor import (
     MovementExecutionError,
     cut_at_map_exit,
     execute_simultaneous_movement,
 )
-from wsim_core.engine.movement_parser import (
-    MovementParseError,
-    is_no_movement,
-    parse_movement,
-)
+from wsim_core.engine.movement_parser import MovementParseError, parse_movement
 from wsim_core.engine.nations import side_label, side_subject
 from wsim_core.engine.reload import create_reload_event, reload_all_ships
 from wsim_core.engine.rng import RNG, GameDice, create_rng
@@ -235,14 +232,6 @@ def _save_change(game: Game, dice: RNG | None = None) -> None:
     get_game_store().update_game(game)
 
 
-def _is_no_movement(movement_string: str) -> bool:
-    """Return True if the order parses to no movement (the '0' order)."""
-    try:
-        return is_no_movement(parse_movement(movement_string))
-    except MovementParseError:
-        return False
-
-
 def _orders_missing(game: Game, side: str) -> str:
     """The refusal for a side that has not submitted orders."""
     return f"{side_label(side, game.nationalities)} orders have not been submitted"
@@ -364,41 +353,11 @@ async def submit_orders(
             detail=f"Missing orders for ships: {', '.join(missing_names)}",
         )
 
-    # A struck, escaped or fouled ship may only be given the no-movement order.
-    # Each order is walked against the map edges, then against the wind up to
-    # the step where it leaves the map: an order that sails off the map is
-    # accepted, a turn that swings the stern off is refused.
+    # Each order gets the same check as the legal move list (see order_refusal).
     for order in request.orders:
-        ship = game.ships[order.ship_id]
-        if _is_no_movement(order.movement_string):
-            continue
-        if ship.struck:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{ship.name} has struck and cannot move",
-            )
-        if ship.escaped:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{ship.name} has left the battle and cannot move",
-            )
-        if ship.fouled:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{ship.name} is fouled and cannot move or turn",
-            )
-        try:
-            parsed = parse_movement(order.movement_string)
-        except MovementParseError as e:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid movement for {ship.name}: {e}",
-            ) from e
-        try:
-            kept = cut_at_map_exit(parsed, ship, game.map_width, game.map_height)
-            validate_movement_against_wind(kept, ship, game.wind_direction)
-        except (MovementExecutionError, MovementParseError) as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+        refusal = order_refusal(game, game.ships[order.ship_id], order.movement_string)
+        if refusal is not None:
+            raise HTTPException(status_code=400, detail=refusal)
 
     # Create TurnOrders
     turn_orders = TurnOrders(
