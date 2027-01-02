@@ -8,6 +8,8 @@ still listed, marked with that ship, and collisions with moving ships are not
 predicted, nor is drift.
 """
 
+from typing import NamedTuple
+
 from pydantic import BaseModel, Field
 
 from ..models.common import Broadside, Facing
@@ -15,6 +17,7 @@ from ..models.game import Game
 from ..models.hex import HexCoord
 from ..models.ship import Ship
 from .arc import hex_distance
+from .collision import detect_hex_occupancy, get_ship_hexes
 from .combat import can_fire_broadside, get_legal_targets
 from .movement_executor import (
     MovementExecutionError,
@@ -46,9 +49,7 @@ class ArcEntry(BaseModel):
 
     broadside: Broadside = Field(description="The broadside whose arc holds the ship")
     ship_id: str = Field(description="The enemy ship in the arc")
-    range: int = Field(
-        ge=1, le=MAX_ARC_RANGE, description="Range to the enemy ship"
-    )
+    range: int = Field(ge=1, le=MAX_ARC_RANGE, description="Range to the enemy ship")
     legal_target: bool = Field(
         description="The broadside is loaded and the closest-target rule allows a shot"
     )
@@ -115,15 +116,6 @@ def _shortest_key(notation: str) -> tuple[int, int, str]:
     return len(notation), sum(char in "LR" for char in notation), notation
 
 
-def _obstacles(game: Game, ship: Ship) -> dict[HexCoord, str]:
-    """The hexes of the other ships on the map, each with the ship in it."""
-    hexes: dict[HexCoord, str] = {}
-    for other in sorted(game.ships.values(), key=lambda other: other.id, reverse=True):
-        if other.id != ship.id and not other.escaped:
-            hexes[other.bow_hex] = hexes[other.stern_hex] = other.id
-    return hexes
-
-
 def _arcs(game: Game, ship: Ship) -> list[ArcEntry]:
     """Enemy ships in the battle inside each broadside arc, enemies holding still.
 
@@ -160,21 +152,26 @@ def _arcs(game: Game, ship: Ship) -> list[ArcEntry]:
     return entries
 
 
-# The ship after an order, the order's steps, its notation, how many orders it
-# stands for, and the first ship its path runs into (None if clear)
-_Reach = tuple[Ship, tuple[MovementActionType, ...], str, int, str | None]
+class _Reach(NamedTuple):
+    """Orders that reach one state, represented by the best of them."""
+
+    ship: Ship  # the ship after the order
+    steps: tuple[MovementActionType, ...]  # the order's steps
+    notation: str  # the order
+    count: int  # how many canonical orders it stands for
+    collider: str | None  # the first ship the order runs into (None if clear)
 
 
 def _rank(reach: _Reach) -> tuple:
     """A clear order before one that collides, then the shortest order."""
-    return reach[4] is not None, _shortest_key(reach[2])
+    return reach.collider is not None, _shortest_key(reach.notation)
 
 
 def _merge(found: dict[tuple, _Reach], key: tuple, reach: _Reach) -> None:
     """Add the orders of reach to found[key], keeping the better of the two orders."""
     if key in found:
         kept = min(found[key], reach, key=_rank)
-        reach = (*kept[:3], found[key][3] + reach[3], kept[4])
+        reach = kept._replace(count=found[key].count + reach.count)
     found[key] = reach
 
 
@@ -190,9 +187,9 @@ def _end_states(game: Game, ship: Ship) -> dict[tuple, _Reach]:
     turn when it is 0), plus '0'. They are walked one step at a time. A refused
     order refuses every order that starts with it, so it is not extended. Orders
     that reach the same position with the same facing, the same straight stretch
-    (0 when the last step was a turn) and the same first ship run into are merged:
-    the wind, map and collision rules treat their extensions alike, and the
-    shorter of them stays shorter when extended. An order that sails off the map
+    (0 when the last step was a turn) and that both run into a ship, or both do
+    not, are merged: the wind, map and collision rules treat their extensions
+    alike, and the shorter of them stays shorter when extended. An order that sails off the map
     drops its later steps, so it stands for itself and every order that starts
     with it.
     """
@@ -200,21 +197,22 @@ def _end_states(game: Game, ship: Ship) -> dict[tuple, _Reach]:
         1,
         attitude_allowance(wind_attitude(ship.facing, game.wind_direction), ship.battle_sail_speed),
     )
-    obstacles = _obstacles(game, ship)
+    others = {other_id: other for other_id, other in game.ships.items() if other_id != ship.id}
+    occupancy = detect_hex_occupancy(others)
     ends: dict[tuple, _Reach] = {}
 
     def record(reach: _Reach) -> None:
-        after = reach[0]
+        after = reach.ship
         _merge(ends, (after.bow_hex, after.stern_hex, after.facing, after.escaped), reach)
 
-    start: _Reach = (ship, (), "0", 1, None)
+    start = _Reach(ship, (), "0", 1, None)
     record(start)
-    # state (bow, facing, straight stretch, first ship run into) -> the orders that reach it
-    layer: dict[tuple, _Reach] = {(ship.bow_hex, ship.facing, 0, None): start}
+    # state (bow, facing, straight stretch, runs into a ship) -> the orders that reach it
+    layer: dict[tuple, _Reach] = {(ship.bow_hex, ship.facing, 0, False): start}
     for used in range(1, max_steps + 1):
         extensions = sum(3**rest for rest in range(max_steps - used + 1))
         next_layer: dict[tuple, _Reach] = {}
-        for (_, _, stretch, before), (here, steps, _, count, _) in layer.items():
+        for (_, _, stretch, _), (here, steps, _, count, before) in layer.items():
             for step in _STEPS:
                 longer = (*steps, step)
                 notation = _steps_to_notation(list(longer))
@@ -224,15 +222,20 @@ def _end_states(game: Game, ship: Ship) -> dict[tuple, _Reach]:
                     here, step, 0, game.map_width, game.map_height, check_speed=False
                 )
                 if after.escaped:
-                    record((after, longer, notation, count * extensions, before))
+                    record(_Reach(after, longer, notation, count * extensions, before))
                     continue
-                collider = before
-                if collider is None:
-                    hits = {obstacles.get(after.bow_hex), obstacles.get(after.stern_hex)}
-                    collider = min(hits - {None}, default=None)
+                collider = before or min(
+                    (hit for h in get_ship_hexes(after) for hit in occupancy.get(h, [])),
+                    default=None,
+                )
                 forward = step == MovementActionType.MOVE_FORWARD
-                state = (after.bow_hex, after.facing, stretch + 1 if forward else 0, collider)
-                _merge(next_layer, state, (after, longer, notation, count, collider))
+                state = (
+                    after.bow_hex,
+                    after.facing,
+                    stretch + 1 if forward else 0,
+                    collider is not None,
+                )
+                _merge(next_layer, state, _Reach(after, longer, notation, count, collider))
         for reach in next_layer.values():
             record(reach)
         layer = next_layer

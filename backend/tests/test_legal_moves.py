@@ -340,9 +340,7 @@ def test_arc_ranges_and_unloaded_broadside():
 
 def first_collision(game: Game, ship_id: str, notation: str) -> str | None:
     """The first ship the order runs into when every other ship holds still, or None."""
-    moved_ships = {
-        other_id: other for other_id, other in game.ships.items() if not other.escaped
-    }
+    moved_ships = {other_id: other for other_id, other in game.ships.items() if not other.escaped}
     _, result = execute_simultaneous_movement(
         moved_ships,
         {ship_id: parse_movement(notation)},
@@ -390,8 +388,6 @@ def test_collides_with_matches_the_executor_with_ships_holding_still():
         clear = [n for n in orders if first_collision(game, mover, n) is None]
         assert option.notation == min(clear or orders, key=notation_key), option.notation
         assert option.other_orders == len(orders) - 1
-        if option.collides_with:
-            assert option.arcs == []
 
 
 def test_end_state_on_a_ship_that_holds_still_collides_and_has_no_arcs():
